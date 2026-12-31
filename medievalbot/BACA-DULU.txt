@@ -29,7 +29,7 @@ D. MAIN
 Di chat: "Arya ikut aku", "Arya tunggu", "Arya bikin menara", "Arya bongkar", "Arya apa kabar?"
 KERJA BABU (tulis nama bot di depan)
 cari kayu 10 | cari batu 20 | craft iron_pickaxe | craft torch 8 | buru sapi | serang zombie
-jaga aku | tas | setor (harus dekat) | lanjut | berhenti
+jaga aku | jaga base | bertani | serang monster | tas | setor (harus dekat) | lanjut | berhenti
 Barang pakai nama Inggris Minecraft. Dia jalan kaki dan menggali, tidak teleport.
 
 Hadap ke tanah datar yang kosong sebelum menyuruh membangun.

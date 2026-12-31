@@ -30,6 +30,8 @@ public class Walker {
     private int digTicks;
     private int age;
 
+    public boolean canDig = true; // dimatikan saat jaga base supaya base tidak rusak
+
     public void reset() {
         path = new ArrayList<>();
         goal = null;
@@ -76,13 +78,13 @@ public class Walker {
                     BlockPos next = p.relative(d).above(dy);
                     if (!level.isLoaded(next) || !floor(level, next)) continue;
                     int feet = digCost(level, next), head = digCost(level, next.above());
-                    if (feet < 0 || head < 0) continue;
+                    if (feet < 0 || head < 0 || (!canDig && feet + head > 0)) continue;
                     int extra = 0;
                     if (dy == 1) extra = digCost(level, p.above(2));
                     boolean clear = true; // saat turun, ruang di atas tujuan harus kosong
                     if (dy == -1) extra = digCost(level, next.above(2)); // gali tangga turun
                     else for (int y = 2; y <= 1 - dy; y++) clear &= open(level, next.above(y));
-                    if (extra < 0 || !clear) continue;
+                    if (extra < 0 || !clear || (!canDig && extra > 0)) continue;
                     double cost = node.cost() + 1 + Math.abs(dy) * 0.5 + (feet + head + extra) * 4;
                     if (cost < best.getOrDefault(next, Double.MAX_VALUE)) {
                         best.put(next, cost);
@@ -119,7 +121,7 @@ public class Walker {
                 next.getY() < body.blockPosition().getY() ? next.above(2) : next, next.above(), next,
                 next.getY() > body.blockPosition().getY() ? body.blockPosition().above(2) : next}) {
             if (open(level, p)) continue;
-            if (!natural(level.getBlockState(p))) { reset(); return Result.MOVING; }
+            if (!canDig || !natural(level.getBlockState(p))) { reset(); return Result.MOVING; }
             look(body, Vec3.atCenterOf(p));
             if (++digTicks % 6 == 0) body.swing(InteractionHand.MAIN_HAND);
             if (digTicks >= 25) {

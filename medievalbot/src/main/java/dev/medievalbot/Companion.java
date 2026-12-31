@@ -1,6 +1,10 @@
 package dev.medievalbot;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -25,6 +29,7 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.function.Predicate;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -59,6 +64,11 @@ public class Companion {
     private BlockPos ore;
     private LivingEntity prey;
     private int workTicks;
+    private BlockPos base;        // base yang dijaga
+    private ServerLevel baseLevel;
+    private BlockPos patrol;
+    private BlockPos farm;        // pusat kebun
+    private BlockPos plot;
 
     public Companion(Config config, UUID owner) {
         this.config = config;
@@ -105,6 +115,8 @@ public class Companion {
         prey = null;
         paused = false;
         workTicks = 0;
+        farm = null;
+        plot = null;
     }
 
     public void hear(MinecraftServer server, String input) {
@@ -136,11 +148,25 @@ public class Companion {
     private void act(ServerPlayer player, Brain.Reply reply) {
         String[] target = reply.structure().trim().toLowerCase().split("\\s+");
         switch (reply.action()) {
-            case "follow" -> { stopWork(); mode = Mode.FOLLOW; }
-            case "come" -> { stopWork(); mode = Mode.FOLLOW; }
-            case "stay" -> { stopWork(); mode = Mode.STAY; }
-            case "stop" -> { stopWork(); guarding = false; mode = Mode.STAY; }
-            case "guard" -> guarding = true;
+            case "follow" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
+            case "come" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
+            case "stay" -> { stopWork(); base = null; mode = Mode.STAY; }
+            case "stop" -> { stopWork(); base = null; guarding = false; mode = Mode.STAY; }
+            case "guard" -> {
+                guarding = true;
+                if (target[0].equals("base")) {
+                    stopWork();
+                    base = player.blockPosition();
+                    baseLevel = (ServerLevel) player.level();
+                    say(player, "Base ini aku jaga, radius 24 blok.");
+                }
+            }
+            case "farm" -> {
+                stopWork();
+                base = null;
+                farm = player.blockPosition();
+                say(player, "Siap, aku urus kebunnya.");
+            }
             case "resume" -> { paused = false; unreachable.clear(); }
             case "bag" -> say(player, describeBag());
             case "give" -> give(player);
@@ -158,7 +184,7 @@ public class Companion {
                 wanted = item;
                 wantedCount = bag.getOrDefault(item, 0) + Math.max(1, Math.min(count, 256));
             }
-            case "attack" -> { stopWork(); hunting = target[0]; }
+            case "attack" -> { stopWork(); hunting = target[0].equals("semua") ? "monster" : target[0]; }
             default -> { }
         }
     }
@@ -252,6 +278,7 @@ public class Companion {
         switch (step.kind()) {
             case FAIL -> pause(player, "Waduh, " + step.problem() + ".");
             case CRAFT, SMELT -> {
+                if (step.station() != null && !atStation(player, step.station())) return;
                 int time = step.kind() == Planner.Kind.SMELT ? 200 : 30;
                 if (++workTicks % 8 == 0) body.swing(InteractionHand.MAIN_HAND);
                 if (workTicks >= time) {
@@ -265,6 +292,133 @@ public class Companion {
                 if (fight(player, step.mob())) step = null;
             }
         }
+    }
+
+    /** Datangi meja crafting / furnace terdekat; kalau tidak ada, pasang punya sendiri. */
+    private boolean atStation(ServerPlayer player, Block block) {
+        ServerLevel level = level();
+        BlockPos found = Resources.nearest(level, body.blockPosition(), s -> s.is(block), unreachable);
+        if (found != null) {
+            if (body.blockPosition().distSqr(found) <= 9) {
+                walker.reset();
+                Walker.look(body, Vec3.atCenterOf(found));
+                return true;
+            }
+            if (walker.go(body, found, 3) == Walker.Result.STUCK) unreachable.add(found);
+            return false;
+        }
+        Item item = block.asItem();
+        if (bag.getOrDefault(item, 0) == 0) {
+            step = null; // rencanakan ulang
+            return false;
+        }
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            BlockPos spot = body.blockPosition().relative(d);
+            if (level.getBlockState(spot).canBeReplaced() && !level.getBlockState(spot.below()).canBeReplaced()) {
+                level.setBlock(spot, block.defaultBlockState(), Block.UPDATE_ALL);
+                bag.merge(item, -1, Integer::sum);
+                return false;
+            }
+        }
+        pause(player, "Nggak ada tempat buat naruh " + Planner.id(item) + ".");
+        return false;
+    }
+
+    private BlockPos findPlot(Predicate<BlockPos> wanted) {
+        BlockPos best = null;
+        for (BlockPos p : BlockPos.betweenClosed(farm.offset(-10, -3, -10), farm.offset(10, 3, 10)))
+            if (!unreachable.contains(p) && wanted.test(p)
+                    && (best == null || p.distSqr(body.blockPosition()) < best.distSqr(body.blockPosition())))
+                best = p.immutable();
+        return best;
+    }
+
+    private Item seed() {
+        for (Item item : new Item[]{Items.WHEAT_SEEDS, Items.CARROT, Items.POTATO, Items.BEETROOT_SEEDS})
+            if (bag.getOrDefault(item, 0) > 0) return item;
+        return null;
+    }
+
+    private boolean hasHoe() {
+        return bag.entrySet().stream().anyMatch(e -> e.getValue() > 0 && Planner.id(e.getKey()).endsWith("_hoe"));
+    }
+
+    private boolean nearWater(ServerLevel level, BlockPos pos) {
+        for (BlockPos p : BlockPos.betweenClosed(pos.offset(-4, 0, -4), pos.offset(4, 0, 4)))
+            if (level.getFluidState(p).is(FluidTags.WATER)) return true;
+        return false;
+    }
+
+    /** Panen, tanam ulang, tanam lahan kosong, dan cangkul tanah dekat air. */
+    private void farm() {
+        ServerLevel level = level();
+        if (plot == null) {
+            plot = findPlot(p -> level.getBlockState(p).getBlock() instanceof CropBlock crop
+                    && crop.isMaxAge(level.getBlockState(p)));
+            if (plot == null && seed() != null)
+                plot = findPlot(p -> level.getBlockState(p).is(Blocks.FARMLAND) && level.getBlockState(p.above()).isAir());
+            if (plot == null && hasHoe())
+                plot = findPlot(p -> (level.getBlockState(p).is(Blocks.GRASS_BLOCK) || level.getBlockState(p).is(Blocks.DIRT))
+                        && level.getBlockState(p.above()).isAir() && nearWater(level, p));
+            workTicks = 0;
+            if (plot == null) {
+                // siapkan alat dan bibit; selain itu tunggu tanaman tumbuh
+                if (!hasHoe()) { wanted = Items.WOODEN_HOE; wantedCount = 1; }
+                else if (seed() == null) { wanted = Items.WHEAT_SEEDS; wantedCount = 4; }
+                return;
+            }
+        }
+        if (body.blockPosition().distSqr(plot) > 9) {
+            if (walker.go(body, plot, 2) == Walker.Result.STUCK || ++workTicks > 400) {
+                unreachable.add(plot);
+                plot = null;
+            }
+            return;
+        }
+        walker.reset();
+        Walker.look(body, Vec3.atCenterOf(plot));
+        if (++workTicks % 15 != 0) return;
+        body.swing(InteractionHand.MAIN_HAND);
+        BlockState state = level.getBlockState(plot);
+        if (state.getBlock() instanceof CropBlock crop && crop.isMaxAge(state)) {
+            for (ItemStack drop : Block.getDrops(state, level, plot, null, body, ItemStack.EMPTY))
+                bag.merge(drop.getItem(), drop.getCount(), Integer::sum);
+            level.destroyBlock(plot, false);
+            Item again = crop.asItem() == Items.AIR ? null : crop.asItem();
+            if (state.is(Blocks.WHEAT)) again = Items.WHEAT_SEEDS;
+            if (again != null && bag.getOrDefault(again, 0) > 0) plant(level, plot, again);
+        } else if (state.is(Blocks.FARMLAND)) {
+            Item seed = seed();
+            if (seed != null) plant(level, plot.above(), seed);
+        } else {
+            level.setBlock(plot, Blocks.FARMLAND.defaultBlockState(), Block.UPDATE_ALL);
+        }
+        plot = null;
+    }
+
+    private void plant(ServerLevel level, BlockPos pos, Item seed) {
+        Block crop = seed == Items.WHEAT_SEEDS ? Blocks.WHEAT : seed == Items.BEETROOT_SEEDS ? Blocks.BEETROOTS
+                : seed == Items.CARROT ? Blocks.CARROTS : Blocks.POTATOES;
+        level.setBlock(pos, crop.defaultBlockState(), Block.UPDATE_ALL);
+        bag.merge(seed, -1, Integer::sum);
+    }
+
+    /** Lawan monster di sekitar base, lalu patroli. Tidak menggali. */
+    private boolean defend() {
+        ServerLevel level = level();
+        if (level != baseLevel) return false;
+        walker.canDig = false;
+        Mob enemy = null;
+        for (Mob m : level.getEntitiesOfClass(Mob.class, new AABB(base).inflate(24),
+                m -> m != body && m instanceof Enemy && m.isAlive()))
+            if (enemy == null || m.distanceTo(body) < enemy.distanceTo(body)) enemy = m;
+        if (enemy == null) return false;
+        if (body.distanceTo(enemy) > 2.8) walker.go(body, enemy.blockPosition(), 2);
+        else {
+            hit(level, enemy);
+            if (!enemy.isAlive()) collect(level, enemy.position());
+        }
+        return true;
     }
 
     private void pay(int logs, int stone, int sand) {
@@ -369,6 +523,9 @@ public class Companion {
     public void tick(MinecraftServer server) {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
+        walker.canDig = true;
+        if (base != null && defend()) return;
+        walker.canDig = true;
 
         if (guarding) {
             for (Mob enemy : level().getEntitiesOfClass(Mob.class, body.getBoundingBox().inflate(6),
@@ -391,6 +548,10 @@ public class Companion {
             }
             return;
         }
+        if (!paused && farm != null) {
+            farm();
+            return;
+        }
         if (builder.busy() && !building) {
             if (server.getTickCount() % 2 == 0) {
                 BlockPos placed = builder.tick(2);
@@ -403,6 +564,13 @@ public class Companion {
             return;
         }
 
+        if (base != null && body.level() == baseLevel) {
+            walker.canDig = false;
+            if (patrol == null || server.getTickCount() % 200 == 0)
+                patrol = base.offset(random.nextInt(13) - 6, 0, random.nextInt(13) - 6);
+            walker.go(body, patrol, 2);
+            return;
+        }
         if (mode == Mode.FOLLOW && body.level() == player.level() && body.distanceTo(player) > 4) {
             walker.go(body, player.blockPosition(), 3);
             return;

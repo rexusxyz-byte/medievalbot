@@ -40,8 +40,9 @@ public class Brain {
 
         String system = "Namamu " + config.name + ", karakter di Minecraft. " + config.personality
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
-                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|resume|stop|undo\","
+                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|resume|stop|undo\","
                 + "\"structure\":\"rumah|menara|sumur|tembok|pasar (build), atau id item Minecraft + jumlah seperti \\\"iron_pickaxe 1\\\" (gather/craft), atau id mob seperti \\\"cow\\\" (attack)\"}. "
+                + "Untuk guard base isi structure dengan base. Untuk bertani pakai farm. "
                 + "Kamu pembantu setia pemain: kalau disuruh, langsung kerjakan. "
                 + "Pakai action selain none hanya kalau pemain memang menyuruh.";
 
@@ -106,7 +107,8 @@ public class Brain {
         java.util.List<String> words = java.util.List.of(t.split("\\W+"));
         if (words.contains("setor")) return new Reply("Siap.", "give", "");
         if (words.contains("tas")) return new Reply("Cek tas dulu.", "bag", "");
-        if (t.contains("jaga")) return new Reply("Aku jagain.", "guard", "");
+        if (t.contains("jaga")) return new Reply("Aku jagain.", "guard", t.contains("base") || t.contains("rumah") ? "base" : "");
+        if (t.contains("tani") || t.contains("kebun") || t.contains("panen")) return new Reply("Siap bos.", "farm", "");
         if (t.contains("lanjut")) return new Reply("Lanjut kerja.", "resume", "");
         for (String s : Builder.TYPES) {
             if (t.contains(s) && (t.contains("bangun") || t.contains("buat") || t.contains("bikin")))

@@ -33,7 +33,7 @@ public class Planner {
 
     /** MINE: blocks. HUNT: mob. CRAFT/SMELT: take diambil dari tas, item x count dihasilkan. */
     public record Step(Kind kind, Item item, int count, Predicate<BlockState> blocks, String mob,
-                       Map<Item, Integer> take, String problem) {}
+                       Map<Item, Integer> take, String problem, Block station) {}
 
     private record Made(Recipe<?> recipe, int count) {}
 
@@ -84,12 +84,12 @@ public class Planner {
     }
 
     private static Step fail(String problem) {
-        return new Step(Kind.FAIL, null, 0, null, null, null, problem);
+        return new Step(Kind.FAIL, null, 0, null, null, null, problem, null);
     }
 
     private Step mine(Item item, int count, Predicate<BlockState> blocks, String tool, Set<Item> seen) {
         if (tool != null && !hasTool(tool)) return plan(byName(tool), 1, seen);
-        return new Step(Kind.MINE, item, count, blocks, null, null, null);
+        return new Step(Kind.MINE, item, count, blocks, null, null, null, null);
     }
 
     /** Cukup kalau punya alat yang setingkat atau lebih bagus. */
@@ -102,7 +102,7 @@ public class Planner {
     }
 
     private static Step hunt(Item item, int count, String mob) {
-        return new Step(Kind.HUNT, item, count, null, mob, null, null);
+        return new Step(Kind.HUNT, item, count, null, mob, null, null, null);
     }
 
     /** Bahan yang diambil langsung dari alam. null = harus dibuat. */
@@ -128,6 +128,9 @@ public class Planner {
                 Block block = Block.byItem(item);
                 yield mine(item, count, s -> s.is(block), null, seen);
             }
+            case "wheat_seeds" -> mine(item, count, s -> s.is(Blocks.SHORT_GRASS) || s.is(Blocks.TALL_GRASS), null, seen);
+            case "wheat" -> mine(item, count, s -> s.is(Blocks.WHEAT) && s.getValue(net.minecraft.world.level.block.CropBlock.AGE) == 7, null, seen);
+            case "obsidian" -> mine(item, count, s -> s.is(Blocks.OBSIDIAN), "diamond_pickaxe", seen);
             case "clay_ball" -> mine(item, count, s -> s.is(Blocks.CLAY), null, seen);
             case "flint" -> mine(item, count, s -> s.is(Blocks.GRAVEL), null, seen);
             case "leather", "beef" -> hunt(item, count, "cow");
@@ -175,7 +178,16 @@ public class Planner {
             if (step != null && step.kind() != Kind.FAIL) return step;
             if (step != null) problem = step;
         }
+        // tidak punya resep: cari bloknya langsung di alam
+        if (!recipes.containsKey(item) && Block.byItem(item) != Blocks.AIR) {
+            Block block = Block.byItem(item);
+            return mine(item, count, s -> s.is(block), null, seen);
+        }
         return problem;
+    }
+
+    private boolean nearby(Block block) {
+        return Resources.nearest(level, center, s -> s.is(block), Set.of()) != null;
     }
 
     private Step fromRecipe(Item item, int count, Made made, Set<Item> seen) {
@@ -196,15 +208,19 @@ public class Planner {
             return plan(e.getKey(), e.getValue(), seen);
 
         if (made.recipe() instanceof SmeltingRecipe) {
-            if (has(Items.FURNACE) == 0) return plan(Items.FURNACE, 1, seen);
+            if (!nearby(Blocks.FURNACE) && has(Items.FURNACE) == 0) return plan(Items.FURNACE, 1, seen);
             if (has(Items.COAL) > 0) take.merge(Items.COAL, 1, Integer::sum);
             else return plan(Items.COAL, 1, seen);
-            return new Step(Kind.SMELT, item, made.count(), null, null, take, null);
+            return new Step(Kind.SMELT, item, made.count(), null, null, take, null, Blocks.FURNACE);
         }
-        if (ingredients.size() > 4 || id(item).endsWith("_pickaxe") || id(item).endsWith("_axe")
-                || id(item).endsWith("_sword")) {
-            if (has(Items.CRAFTING_TABLE) == 0) return plan(Items.CRAFTING_TABLE, 1, seen);
+        Block station = null;
+        String name = id(item);
+        if (ingredients.size() > 4 || name.endsWith("_pickaxe") || name.endsWith("_axe")
+                || name.endsWith("_sword") || name.endsWith("_shovel") || name.endsWith("_hoe")
+                || name.endsWith("_door") || name.equals("bread")) {
+            station = Blocks.CRAFTING_TABLE;
+            if (!nearby(station) && has(Items.CRAFTING_TABLE) == 0) return plan(Items.CRAFTING_TABLE, 1, seen);
         }
-        return new Step(Kind.CRAFT, item, made.count(), null, null, take, null);
+        return new Step(Kind.CRAFT, item, made.count(), null, null, take, null, station);
     }
 }
