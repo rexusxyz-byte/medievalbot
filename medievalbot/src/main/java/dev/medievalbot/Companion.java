@@ -9,6 +9,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -59,6 +60,9 @@ public class Companion {
     private BlockPos bed;          // bagian kepala kasur
     private String homeKey;
     private boolean sleeping;
+    private Vec3 dropSpot;
+    private int breaking;
+    private int pickupTicks;
     private BlockPos placedNear;   // kasur yang baru dipasang pemain
     private boolean stayUp;        // disuruh begadang sampai pagi
     private int age;
@@ -99,7 +103,7 @@ public class Companion {
 
     private ServerLevel level() { return (ServerLevel) body.level(); }
 
-    static String tag(UUID owner) { return "mb_" + owner.toString().replace("-", ""); }
+    static String tag(UUID owner, Role role) { return "mb_" + owner.toString().replace("-", "") + "_" + role.skin; }
 
     public void spawn(ServerPlayer player) {
         remove();
@@ -110,7 +114,7 @@ public class Companion {
         String command = String.format(java.util.Locale.ROOT,
                 "summon minecraft:mannequin %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],CustomName:\"%s\",CustomNameVisible:1b,"
                         + "profile:{texture:\"medievalbot:entity/%s\",model:\"slim\"},immovable:1b,hide_description:1b,"
-                        + "Invulnerable:1b,NoGravity:1b,Tags:[\"" + tag(owner) + "\"]}",
+                        + "Invulnerable:1b,NoGravity:1b,Tags:[\"" + tag(owner, role) + "\"]}",
                 player.getX() + role.ordinal() - 1, player.getY(), player.getZ() + 1.5,
                 (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo, role.displayName, role.skin);
         MinecraftServer server = level.getServer();
@@ -169,6 +173,8 @@ public class Companion {
         step = null;
         ore = null;
         prey = null;
+        dropSpot = null;
+        breaking = 0;
         paused = false;
         workTicks = 0;
         farm = null;
@@ -331,6 +337,7 @@ public class Companion {
 
     /** Tentukan barang apa yang harus didapat sekarang. */
     private void work(ServerPlayer player) {
+        if (pickingUp()) return;
         if (step == null) {
             Item item = wanted;
             int count = wantedCount;
@@ -543,6 +550,8 @@ public class Companion {
         ServerLevel level = level();
         if (ore == null) {
             ore = Resources.nearest(level, body.blockPosition(), step.blocks(), unreachable);
+            while (ore != null && level.getBlockState(ore).is(BlockTags.LOGS)
+                    && step.blocks().test(level.getBlockState(ore.below()))) ore = ore.below();
             workTicks = 0;
             if (ore == null) {
                 pause(player, "Nggak nemu " + Planner.id(step.item()) + " di sekitar.");
@@ -554,27 +563,55 @@ public class Companion {
             step = null;
             return;
         }
-        if (body.getEyePosition().distanceTo(Vec3.atCenterOf(ore)) > 5) {
+        if (body.getEyePosition().distanceTo(Vec3.atCenterOf(ore)) > 4.5) {
             // jalan sampai terjangkau; kalau mentok, cari yang lain
-            if (walker.go(body, ore, 3) == Walker.Result.STUCK || ++workTicks > 600) {
+            if (walker.go(body, ore, 2) == Walker.Result.STUCK || ++workTicks > 600) {
                 unreachable.add(ore);
                 ore = null;
             }
+            breaking = 0;
             return;
         }
         walker.reset();
         Walker.look(body, Vec3.atCenterOf(ore));
-        if (++workTicks % 8 == 0) body.swing(InteractionHand.MAIN_HAND);
-        if (workTicks % 40 != 0) return;
         BlockState state = level.getBlockState(ore);
         ItemStack tool = ItemStack.EMPTY;
         for (Item item : bag.keySet())
             if (bag.get(item) > 0 && new ItemStack(item).isCorrectToolForDrops(state)) tool = new ItemStack(item);
+        // lama memukul tergantung kerasnya blok, mirip pemain
+        int needed = Math.max(12, (int) (state.getDestroySpeed(level, ore) * (tool.isEmpty() ? 30 : 15)));
+        if (++breaking % 5 == 1) {
+            body.swing(InteractionHand.MAIN_HAND);
+            var sound = state.getSoundType();
+            level.playSound(null, ore, sound.getHitSound(), SoundSource.BLOCKS, 0.4f, sound.getPitch() * 0.6f);
+        }
+        level.destroyBlockProgress(body.getId(), ore, Math.min(9, breaking * 10 / needed));
+        if (breaking < needed) return;
+        level.destroyBlockProgress(body.getId(), ore, -1);
         for (ItemStack drop : Block.getDrops(state, level, ore, level.getBlockEntity(ore), body, tool))
-            bag.merge(drop.getItem(), drop.getCount(), Integer::sum);
+            Block.popResource(level, ore, drop); // barang jatuh ke tanah dulu
         level.destroyBlock(ore, false);
-        ore = null;
-        step = null;
+        dropSpot = Vec3.atCenterOf(ore);
+        pickupTicks = 0;
+        breaking = 0;
+        // pohon: lanjut ke batang di atasnya
+        BlockPos above = ore.above();
+        ore = state.is(BlockTags.LOGS) && step.blocks().test(level.getBlockState(above)) ? above : null;
+        if (ore == null) step = null;
+    }
+
+    /** Tunggu sebentar, dekati, lalu pungut barang yang jatuh. true = masih memungut. */
+    private boolean pickingUp() {
+        if (dropSpot == null) return false;
+        pickupTicks++;
+        BlockPos spot = BlockPos.containing(dropSpot);
+        if (pickupTicks < 80 && body.position().distanceTo(dropSpot) > 2.5
+                && walker.go(body, spot, 1.5) == Walker.Result.MOVING) return true;
+        if (pickupTicks < 15) return true;
+        collect(level(), dropSpot);
+        collect(level(), body.position());
+        dropSpot = null;
+        return false;
     }
 
     private boolean matches(Mob mob, String name) {
@@ -829,7 +866,7 @@ public class Companion {
             double w = (double) part[4], h = (double) part[5], d = (double) part[6];
             String command = String.format(java.util.Locale.ROOT,
                     "summon minecraft:block_display %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],block_state:{Name:\"minecraft:%s\"},"
-                            + "Tags:[\"" + tag(owner) + "\"],teleport_duration:2,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
+                            + "Tags:[\"" + tag(owner, role) + "\"],teleport_duration:2,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
                             + "translation:[%.3ff,%.3ff,%.3ff],scale:[%.3ff,%.3ff,%.3ff]}}",
                     body.getX(), body.getY() + 1.85, body.getZ(), (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo,
                     part[0], (double) part[1] - w / 2, (double) part[2], (double) part[3] - d / 2, w, h, d);
