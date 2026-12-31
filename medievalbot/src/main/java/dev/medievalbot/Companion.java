@@ -11,7 +11,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -24,7 +26,9 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -45,8 +49,10 @@ public class Companion {
     private final Walker walker = new Walker();
     private final Random random = new Random();
     private final UUID owner;
-    private final Map<Item, Integer> bag = new HashMap<>();
-    private final Planner planner = new Planner(bag);
+    private final Map<Item, Integer> bag; // satu tas untuk bertiga
+    private final Planner planner;
+    private final List<Entity> hat = new ArrayList<>();
+    private BlockPos ranch;
     private final Set<BlockPos> unreachable = new HashSet<>();
 
     private LivingEntity body;
@@ -71,7 +77,9 @@ public class Companion {
     private BlockPos farm;        // pusat kebun
     private BlockPos plot;
 
-    public Companion(Config config, UUID owner, Role role) {
+    public Companion(Config config, UUID owner, Role role, Map<Item, Integer> bag) {
+        this.bag = bag;
+        this.planner = new Planner(bag);
         this.config = config;
         this.owner = owner;
         this.role = role;
@@ -96,17 +104,21 @@ public class Companion {
         server.getCommands().performPrefixedCommand(
                 server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
         body = (LivingEntity) level.getEntity(id);
+        if (body != null) wearHat(level);
         mode = Mode.FOLLOW;
     }
 
     public void remove() {
         stopWork();
+        hat.forEach(Entity::discard);
+        hat.clear();
         if (body != null) body.discard();
         body = null;
     }
 
     public void say(ServerPlayer player, String text) {
-        player.sendSystemMessage(Component.literal("<" + role.displayName + "> " + text));
+        player.sendSystemMessage(Component.literal("<" + role.displayName + "> "
+                + (config.hasAi() ? "" : role.opener) + text));
     }
 
     private void stopWork() {
@@ -123,6 +135,7 @@ public class Companion {
         workTicks = 0;
         farm = null;
         plot = null;
+        ranch = null;
     }
 
     public void hear(MinecraftServer server, String input) {
@@ -167,8 +180,27 @@ public class Companion {
                     say(player, "Base ini aku jaga, radius 24 blok.");
                 }
             }
+            case "ranch" -> {
+                if (role != Role.BAHAN) { say(player, "Ternak itu urusannya Hana."); return; }
+                stopWork();
+                base = null;
+                ranch = player.blockPosition();
+                say(player, "Hewan-hewannya aku urus!");
+            }
+            case "hit" -> {
+                if (role != Role.MINING) { say(player, "Yang suka mukul itu Yuki."); return; }
+                ServerPlayer victim = target[0].isEmpty() || target[0].equals("aku") ? player
+                        : ((ServerLevel) player.level()).getServer().getPlayerList().getPlayerByName(target[0]);
+                if (victim == null || victim.level() != body.level() || body.distanceTo(victim) > 5) {
+                    say(player, "Orangnya nggak ada di dekatku.");
+                } else if (victim.getHealth() > 4) { // cuma jitakan, tidak pernah mematikan
+                    Walker.look(body, victim.getEyePosition());
+                    body.swing(InteractionHand.MAIN_HAND);
+                    victim.hurtServer(level(), level().damageSources().mobAttack(body), 2.0f);
+                }
+            }
             case "farm" -> {
-                if (role != Role.TANI) { say(player, "Urusan kebun itu bagiannya Sora, nak."); return; }
+                if (role != Role.TANI) { say(player, "Kebun itu bagiannya Sora."); return; }
                 stopWork();
                 base = null;
                 farm = player.blockPosition();
@@ -190,7 +222,7 @@ public class Companion {
                 stopWork();
                 Role expert = Role.forItem(Planner.id(item));
                 if (expert != null && expert != role) {
-                    say(player, "Itu tugasnya " + expert.displayName + ", nak. Panggil dia ya.");
+                    say(player, "Itu tugasnya " + expert.displayName + ". Panggil dia ya.");
                     return;
                 }
                 wanted = item;
@@ -222,7 +254,7 @@ public class Companion {
 
     private void give(ServerPlayer player) {
         if (body.distanceTo(player) > 6) {
-            say(player, "Sini mendekat dulu, nak.");
+            say(player, "Mendekat dulu.");
             return;
         }
         bag.forEach((item, n) -> {
@@ -234,7 +266,7 @@ public class Companion {
             }
         });
         bag.clear();
-        say(player, "Ini buat kamu, nak.");
+        say(player, "Ini buat kamu.");
     }
 
     private void pause(ServerPlayer player, String why) {
@@ -245,7 +277,7 @@ public class Companion {
     }
 
     private void finished(ServerPlayer player) {
-        say(player, "Sudah beres, nak: " + Planner.id(wanted) + ".");
+        say(player, "Sudah beres: " + Planner.id(wanted) + ".");
         wanted = null;
     }
 
@@ -294,6 +326,11 @@ public class Companion {
                 int time = step.kind() == Planner.Kind.SMELT ? 200 : 30;
                 if (++workTicks % 8 == 0) body.swing(InteractionHand.MAIN_HAND);
                 if (workTicks >= time) {
+                    // tasnya dipakai bersama: cek dulu bahannya masih ada
+                    if (step.take().entrySet().stream().anyMatch(e -> bag.getOrDefault(e.getKey(), 0) < e.getValue())) {
+                        step = null;
+                        return;
+                    }
                     step.take().forEach((item, n) -> bag.merge(item, -n, Integer::sum));
                     bag.merge(step.item(), step.count(), Integer::sum);
                     step = null;
@@ -440,7 +477,7 @@ public class Companion {
         fedTick = server.getTickCount();
         ItemStack bread = new ItemStack(Items.BREAD, 4);
         if (!player.getInventory().add(bread)) player.drop(bread, false);
-        say(player, "Aduh, kamu lapar ya nak? Nih roti, dimakan dulu.");
+        say(player, "Kamu kelihatan lapar. Ini roti, dimakan ya.");
     }
 
     private void pay(int logs, int stone, int sand) {
@@ -543,6 +580,92 @@ public class Companion {
     }
 
     public void tick(MinecraftServer server) {
+        behave(server);
+        moveHat();
+    }
+
+    // bagian topi: blok, x, y, z (dari atas kepala), lebar, tinggi, panjang
+    private Object[][] hatParts() {
+        return switch (role) {
+            case MINING -> new Object[][]{ // helm proyek dengan senter
+                    {"yellow_concrete", 0.0, -0.08, 0.0, 0.56, 0.22, 0.56},
+                    {"yellow_concrete", 0.0, -0.08, 0.05, 0.62, 0.05, 0.72},
+                    {"yellow_concrete", 0.0, 0.14, 0.0, 0.36, 0.08, 0.36},
+                    {"sea_lantern", 0.0, 0.0, 0.31, 0.14, 0.11, 0.08}};
+            case BAHAN -> new Object[][]{ // topi koboi
+                    {"dark_oak_planks", 0.0, -0.04, 0.0, 0.95, 0.05, 0.80},
+                    {"dark_oak_planks", -0.46, 0.0, 0.0, 0.08, 0.09, 0.70},
+                    {"dark_oak_planks", 0.46, 0.0, 0.0, 0.08, 0.09, 0.70},
+                    {"brown_terracotta", 0.0, 0.01, 0.0, 0.46, 0.26, 0.46},
+                    {"red_concrete", 0.0, 0.02, 0.0, 0.48, 0.06, 0.48}};
+            case TANI -> new Object[][]{ // topi jerami
+                    {"hay_block", 0.0, -0.05, 0.0, 1.00, 0.05, 1.00},
+                    {"hay_block", 0.0, 0.0, 0.0, 0.52, 0.20, 0.52},
+                    {"green_wool", 0.0, 0.01, 0.0, 0.54, 0.05, 0.54}};
+        };
+    }
+
+    private void wearHat(ServerLevel level) {
+        MinecraftServer server = level.getServer();
+        for (Object[] part : hatParts()) {
+            UUID id = UUID.randomUUID();
+            long hi = id.getMostSignificantBits(), lo = id.getLeastSignificantBits();
+            double w = (double) part[4], h = (double) part[5], d = (double) part[6];
+            String command = String.format(java.util.Locale.ROOT,
+                    "summon minecraft:block_display %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],block_state:{Name:\"minecraft:%s\"},"
+                            + "teleport_duration:2,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
+                            + "translation:[%.3ff,%.3ff,%.3ff],scale:[%.3ff,%.3ff,%.3ff]}}",
+                    body.getX(), body.getY() + 1.85, body.getZ(), (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo,
+                    part[0], (double) part[1] - w / 2, (double) part[2], (double) part[3] - d / 2, w, h, d);
+            server.getCommands().performPrefixedCommand(
+                    server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
+            Entity piece = level.getEntity(id);
+            if (piece != null) hat.add(piece);
+        }
+    }
+
+    private void moveHat() {
+        if (body == null || body.isRemoved()) return;
+        for (Entity piece : hat)
+            piece.snapTo(body.getX(), body.getY() + 1.85, body.getZ(), body.getYHeadRot(), 0);
+    }
+
+    /** Beri makan hewan supaya berkembang biak, dan punguti hasilnya. */
+    private void ranchWork(ServerPlayer player) {
+        ServerLevel level = level();
+        AABB area = new AABB(ranch).inflate(14);
+        if (level.getServer().getTickCount() % 100 == 0) collect(level, body.position());
+        Animal hungry = null;
+        Item food = null;
+        for (Animal animal : level.getEntitiesOfClass(Animal.class, area, a -> a.getAge() == 0 && a.canFallInLove())) {
+            Item item = switch (EntityType.getKey(animal.getType()).getPath()) {
+                case "cow", "sheep" -> Items.WHEAT;
+                case "pig" -> Items.CARROT;
+                case "chicken" -> Items.WHEAT_SEEDS;
+                default -> null;
+            };
+            // batasi 16 ekor per jenis supaya kandang tidak meledak
+            if (item == null || bag.getOrDefault(item, 0) == 0
+                    || level.getEntitiesOfClass(Animal.class, area, a -> a.getType() == animal.getType()).size() >= 16)
+                continue;
+            if (hungry == null || animal.distanceTo(body) < hungry.distanceTo(body)) {
+                hungry = animal;
+                food = item;
+            }
+        }
+        if (hungry == null) {
+            walker.go(body, ranch, 3);
+        } else if (body.distanceTo(hungry) > 2.5) {
+            walker.go(body, hungry.blockPosition(), 2);
+        } else if (++workTicks % 20 == 0) {
+            Walker.look(body, hungry.getEyePosition());
+            body.swing(InteractionHand.MAIN_HAND);
+            hungry.setInLove(null);
+            bag.merge(food, -1, Integer::sum);
+        }
+    }
+
+    private void behave(MinecraftServer server) {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
         walker.canDig = true;
@@ -569,6 +692,11 @@ public class Companion {
                 say(player, "Satu " + hunting + " tumbang.");
                 hunting = null;
             }
+            return;
+        }
+        if (!paused && ranch != null) {
+            walker.canDig = false;
+            ranchWork(player);
             return;
         }
         if (!paused && farm != null) {
@@ -606,7 +734,7 @@ public class Companion {
             if (config.hasAi()) {
                 hear(server, "(Pemain diam saja. Mulai obrolan atau usulkan sesuatu atas kemauanmu sendiri. action harus none.)");
             } else {
-                say(player, "Jangan lupa minum ya, nak. Mau dibantu apa?");
+                say(player, "Kamu nggak capek? Mau dibantu apa?");
             }
         }
     }

@@ -2,13 +2,14 @@ package dev.medievalbot;
 
 /** Tiga bot: penambang, pencari bahan, petani. */
 public enum Role {
-    MINING("Yuki", "yuki", "penambang", "Kamu tenang, teliti, dan suka mengingatkan supaya hati-hati."),
-    BAHAN("Hana", "hana", "pencari bahan", "Kamu ceria, cerewet, dan suka bercanda."),
-    TANI("Sora", "sora", "petani", "Kamu lembut, suka masak, dan selalu tanya sudah makan atau belum.");
+    MINING("Yuki", "yuki", "penambang", "Kamu galak, ketus, dan suka ngomel, tapi sebenarnya sangat peduli.", "Hmph. "),
+    BAHAN("Hana", "hana", "pencari kayu dan peternak", "Kamu energik banget, heboh, dan selalu semangat.", "Yeehaw! "),
+    TANI("Sora", "sora", "petani", "Kamu pemalu, sering terbata-bata, dan lembut.", "A-anu... ");
 
-    public final String displayName, skin, job, trait;
+    public final String displayName, skin, job, trait, opener;
 
-    Role(String displayName, String skin, String job, String trait) {
+    Role(String displayName, String skin, String job, String trait, String opener) {
+        this.opener = opener;
         this.displayName = displayName;
         this.skin = skin;
         this.job = job;
@@ -16,9 +17,9 @@ public enum Role {
     }
 
     public String persona() {
-        return "Kamu wanita dewasa bergaya anime, " + job + " di base pemain. " + trait
-                + " Sifatmu keibuan: hangat, lucu, perhatian, senang memanjakan pemain seperti ibu ke anaknya, "
-                + "dan memanggilnya 'nak'. Tidak pernah romantis atau menggoda. Kalau disuruh, langsung kerjakan.";
+        return "Kamu wanita umur 22 tahun bergaya anime, " + job + " di base pemain. " + trait
+                + " Kamu teman yang perhatian (bukan keibuan): ingat keadaan pemain dan peduli padanya. "
+                + "Tidak menggoda. Kalau disuruh, langsung kerjakan.";
     }
 
     /** Siapa yang bertugas mengambil bahan mentah ini; null = siapa saja boleh. */

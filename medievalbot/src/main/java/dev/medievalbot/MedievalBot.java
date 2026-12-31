@@ -37,11 +37,12 @@ public class MedievalBot implements ModInitializer {
                             config = Config.load();
                             dismiss(player.getUUID());
                             List<Companion> team = new ArrayList<>();
+                            Map<net.minecraft.world.item.Item, Integer> bag = new HashMap<>();
                             for (Role role : Role.values()) {
-                                Companion bot = new Companion(config, player.getUUID(), role);
+                                Companion bot = new Companion(config, player.getUUID(), role, bag);
                                 team.add(bot);
                                 bot.spawn(player);
-                                bot.say(player, "Halo nak, aku " + role.displayName + ", " + role.job + "mu.");
+                                bot.say(player, "Halo, aku " + role.displayName + ", " + role.job + " kamu.");
                             }
                             teams.put(player.getUUID(), team);
                             return 1;

@@ -1,6 +1,6 @@
 TIGA BOT: Yuki (mining), Hana (cari bahan), Sora (bertani). /bot panggil memunculkan ketiganya.
 Sebut namanya di chat, atau "kalian" untuk semua. Contoh: "Yuki cari besi", "Hana cari kayu 10",
-"Sora bertani", "kalian jaga base".
+"Sora bertani", "Hana urus ternak", "Yuki pukul aku", "kalian jaga base".
 
 MEDIEVAL BOT - Minecraft Java 1.21.11 (Fabric)
 Catatan: kode ini BELUM di-compile atau dites.
