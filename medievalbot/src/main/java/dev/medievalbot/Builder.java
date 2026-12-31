@@ -40,7 +40,8 @@ public class Builder {
             if (s.is(Blocks.WATER)) continue;
             Resource r = s.is(Blocks.GLASS_PANE) ? Resource.PASIR
                     : s.is(Blocks.COBBLESTONE) || s.is(Blocks.STONE_BRICKS) || s.is(Blocks.COBBLESTONE_WALL)
-                    || s.is(Blocks.LANTERN) ? Resource.BATU
+                    || s.is(Blocks.LANTERN) || s.is(Blocks.BRICKS) || s.is(Blocks.WHITE_TERRACOTTA)
+                    || s.is(Blocks.STONE_BRICK_STAIRS) ? Resource.BATU
                     : Resource.KAYU;
             cost.merge(r, 1, Integer::sum);
         }
@@ -87,44 +88,56 @@ public class Builder {
         return block.defaultBlockState().setValue(StairBlock.FACING, facing);
     }
 
+    private BlockState log(Block block, Direction.Axis axis) {
+        return block.defaultBlockState().setValue(BlockStateProperties.AXIS, axis);
+    }
+
+    /** Rumah rangka kayu: pondasi batu, dinding putih, balok gelap, atap curam, cerobong. */
     private void house() {
-        fill(-3, -1, 0, 3, -1, 6, Blocks.COBBLESTONE);
-        fill(-2, -1, 1, 2, -1, 5, Blocks.SPRUCE_PLANKS);
-        for (int y = 0; y <= 3; y++) {
-            for (int x = -3; x <= 3; x++) {
-                for (int z = 0; z <= 6; z++) {
-                    boolean sideX = x == -3 || x == 3, sideZ = z == 0 || z == 6;
-                    if (!sideX && !sideZ) continue;
-                    if (x == 0 && z == 0 && y < 2) continue; // pintu
-                    boolean window = y == 1 && ((sideZ && Math.abs(x) == 2) || (sideX && (z == 2 || z == 4)));
-                    Block block = sideX && sideZ ? Blocks.SPRUCE_LOG
-                            : window ? Blocks.GLASS_PANE
-                            : y == 0 ? Blocks.STONE_BRICKS
-                            : y == 3 ? Blocks.STRIPPED_SPRUCE_LOG
-                            : Blocks.OAK_PLANKS;
-                    put(x, y, z, block);
-                }
-            }
-        }
-        BlockState door = Blocks.SPRUCE_DOOR.defaultBlockState().setValue(DoorBlock.FACING, forward);
-        put(0, 0, 0, door);
-        put(0, 1, 0, door.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
-        // atap pelana dari kayu gelap
         Direction right = forward.getClockWise();
-        for (int i = 0; i < 4; i++) {
-            for (int z = -1; z <= 7; z++) {
-                put(-4 + i, 3 + i, z, stairs(Blocks.DARK_OAK_STAIRS, right));
-                put(4 - i, 3 + i, z, stairs(Blocks.DARK_OAK_STAIRS, right.getOpposite()));
+        fill(-4, -1, 0, 4, -1, 8, Blocks.COBBLESTONE);
+        for (int y = 0; y <= 4; y++)
+            for (int x = -4; x <= 4; x++)
+                for (int z = 0; z <= 8; z++) {
+                    boolean sideX = Math.abs(x) == 4, sideZ = z == 0 || z == 8;
+                    if (!sideX && !sideZ) continue;
+                    if (x == 0 && z == 0 && (y == 1 || y == 2)) continue; // pintu
+                    boolean post = (sideX && (sideZ || z == 4)) || (sideZ && Math.abs(x) == 1);
+                    boolean window = y == 2 && ((sideZ && Math.abs(x) == 2) || (sideX && (z == 2 || z == 6)));
+                    if (y == 0) put(x, y, z, Blocks.STONE_BRICKS);
+                    else if (post) put(x, y, z, log(Blocks.DARK_OAK_LOG, Direction.Axis.Y));
+                    else if (y == 4) put(x, y, z, log(Blocks.STRIPPED_SPRUCE_LOG,
+                            sideZ ? right.getAxis() : forward.getAxis()));
+                    else put(x, y, z, window ? Blocks.GLASS_PANE : Blocks.WHITE_TERRACOTTA);
+                }
+        fill(-3, 0, 1, 3, 0, 7, Blocks.SPRUCE_PLANKS);
+        BlockState door = Blocks.SPRUCE_DOOR.defaultBlockState().setValue(DoorBlock.FACING, forward);
+        put(0, 1, 0, door);
+        put(0, 2, 0, door.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+        put(0, 0, -1, stairs(Blocks.STONE_BRICK_STAIRS, forward));
+        // cerobong dipasang dulu supaya tidak tertutup atap
+        for (int y = 1; y <= 10; y++) put(3, y, 6, Blocks.BRICKS);
+        // atap pelana, menjorok satu blok
+        for (int i = 0; i <= 4; i++) {
+            for (int z = -1; z <= 9; z++) {
+                Block roof = z == -1 || z == 9 ? Blocks.SPRUCE_STAIRS : Blocks.DARK_OAK_STAIRS;
+                put(-5 + i, 4 + i, z, stairs(roof, right));
+                put(5 - i, 4 + i, z, stairs(roof, right.getOpposite()));
             }
-            for (int x = -3 + i; x <= 3 - i; x++) {
-                if (i == 0) continue;
-                put(x, 3 + i, 0, Blocks.OAK_PLANKS);
-                put(x, 3 + i, 6, Blocks.OAK_PLANKS);
-            }
+            for (int x = -4 + i; x <= 4 - i && i > 0; x++)
+                for (int z : new int[]{0, 8}) {
+                    if (x == 0) put(x, 4 + i, z, i == 2 ? Blocks.GLASS_PANE.defaultBlockState()
+                            : log(Blocks.DARK_OAK_LOG, Direction.Axis.Y));
+                    else put(x, 4 + i, z, Blocks.WHITE_TERRACOTTA);
+                }
         }
-        for (int z = -1; z <= 7; z++) put(0, 7, z, Blocks.DARK_OAK_PLANKS);
-        put(0, 0, 3, Blocks.OAK_FENCE);
-        put(0, 1, 3, Blocks.LANTERN);
+        for (int z = -1; z <= 9; z++) put(0, 9, z, Blocks.DARK_OAK_SLAB);
+        for (int x : new int[]{-1, 1}) put(x, 2, -1, Blocks.LANTERN.defaultBlockState());
+        for (int x : new int[]{-1, 1}) put(x, 1, -1, Blocks.SPRUCE_FENCE);
+        for (int x : new int[]{-1, 1}) put(x, 0, -1, Blocks.STONE_BRICKS);
+        put(-3, 1, 7, Blocks.BARREL);
+        put(-3, 1, 6, Blocks.CRAFTING_TABLE);
+        put(3, 1, 1, Blocks.LANTERN);
     }
 
     private void tower() {
