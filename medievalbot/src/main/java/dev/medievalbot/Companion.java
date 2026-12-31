@@ -971,9 +971,15 @@ public class Companion {
             walker.go(body, patrol, 2);
             return;
         }
-        if (mode == Mode.FOLLOW && body.level() == player.level() && body.distanceTo(player) > 4) {
-            walker.go(body, player.blockPosition(), 3);
-            return;
+        if (mode == Mode.FOLLOW && body.level() == player.level()) {
+            // tiap bot punya tempat sendiri di sekitar pemain supaya tidak menumpuk
+            BlockPos slot = switch (role) {
+                case MINING -> player.blockPosition().offset(-3, 0, -1);
+                case BAHAN -> player.blockPosition().offset(3, 0, -1);
+                case TANI -> player.blockPosition().offset(0, 0, 3);
+            };
+            if (body.blockPosition().distSqr(slot) > 4
+                    && walker.go(body, slot, 1.5) == Walker.Result.MOVING) return;
         }
         Walker.look(body, player.getEyePosition());
 
