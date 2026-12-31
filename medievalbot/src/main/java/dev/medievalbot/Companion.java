@@ -99,6 +99,8 @@ public class Companion {
 
     private ServerLevel level() { return (ServerLevel) body.level(); }
 
+    static String tag(UUID owner) { return "mb_" + owner.toString().replace("-", ""); }
+
     public void spawn(ServerPlayer player) {
         remove();
         ServerLevel level = (ServerLevel) player.level();
@@ -108,13 +110,14 @@ public class Companion {
         String command = String.format(java.util.Locale.ROOT,
                 "summon minecraft:mannequin %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],CustomName:\"%s\",CustomNameVisible:1b,"
                         + "profile:{texture:\"medievalbot:entity/%s\",model:\"slim\"},immovable:1b,hide_description:1b,"
-                        + "Invulnerable:1b,NoGravity:1b}",
+                        + "Invulnerable:1b,NoGravity:1b,Tags:[\"" + tag(owner) + "\"]}",
                 player.getX() + role.ordinal() - 1, player.getY(), player.getZ() + 1.5,
                 (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo, role.displayName, role.skin);
         MinecraftServer server = level.getServer();
         server.getCommands().performPrefixedCommand(
                 server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
         body = (LivingEntity) level.getEntity(id);
+        if (body == null) say(player, "Aku gagal muncul. Kirim latest.log ke pembuat mod ya.");
         homeKey = level.getServer().getWorldData().getLevelName() + "/" + level.dimension() + "/" + owner + "/" + role;
         bed = Homes.get(homeKey);
         sleeping = false;
@@ -826,7 +829,7 @@ public class Companion {
             double w = (double) part[4], h = (double) part[5], d = (double) part[6];
             String command = String.format(java.util.Locale.ROOT,
                     "summon minecraft:block_display %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],block_state:{Name:\"minecraft:%s\"},"
-                            + "teleport_duration:2,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
+                            + "Tags:[\"" + tag(owner) + "\"],teleport_duration:2,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
                             + "translation:[%.3ff,%.3ff,%.3ff],scale:[%.3ff,%.3ff,%.3ff]}}",
                     body.getX(), body.getY() + 1.85, body.getZ(), (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo,
                     part[0], (double) part[1] - w / 2, (double) part[2], (double) part[3] - d / 2, w, h, d);
@@ -843,6 +846,14 @@ public class Companion {
         boolean walking = body.position().distanceToSqr(lastPos) > 0.0004;
         lastPos = body.position();
         // ekspresi: senyum setelah dielus, sesekali berkedip
+        if (!sleeping) {
+            ServerLevel level = level();
+            BlockPos below = BlockPos.containing(body.getX(), body.getY() - 0.05, body.getZ());
+            if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()
+                    && level.getFluidState(below).isEmpty())
+                body.snapTo(body.getX(), body.getY() - Math.min(0.25, body.getY() - below.getY()), body.getZ(),
+                        body.getYRot(), body.getXRot());
+        }
         if (sleeping) {
             face("_blink");
             return;

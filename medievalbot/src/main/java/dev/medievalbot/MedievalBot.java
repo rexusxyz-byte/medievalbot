@@ -18,6 +18,8 @@ import net.minecraft.server.level.ServerPlayer;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +27,30 @@ import java.util.UUID;
 public class MedievalBot implements ModInitializer {
     private final Map<UUID, List<Companion>> teams = new HashMap<>(); // urutan sama dengan Role
     private Config config;
+    private final Set<UUID> toSummon = new HashSet<>();
+
+    private void summon(ServerPlayer player) {
+        config = Config.load();
+        dismiss(player.getUUID());
+        MinecraftServer server = ((net.minecraft.server.level.ServerLevel) player.level()).getServer();
+        // bersihkan bot tertinggal dari sebelumnya
+        var source = server.createCommandSourceStack()
+                .withLevel((net.minecraft.server.level.ServerLevel) player.level()).withSuppressedOutput();
+        server.getCommands().performPrefixedCommand(source, "kill @e[tag=" + Companion.tag(player.getUUID()) + "]");
+        for (Role role : Role.values())
+            server.getCommands().performPrefixedCommand(source,
+                    "kill @e[type=minecraft:mannequin,name=" + role.displayName + "]");
+        List<Companion> team = new ArrayList<>();
+        Map<net.minecraft.world.item.Item, Integer> bag = new HashMap<>();
+        for (Role role : Role.values()) {
+            Companion bot = new Companion(config, player.getUUID(), role, bag);
+            team.add(bot);
+            bot.spawn(player);
+            if (role == Role.MINING) bot.voice("halo");
+            bot.say(player, "Halo, aku " + role.displayName + ", " + role.job + " kamu.");
+        }
+        teams.put(player.getUUID(), team);
+    }
 
     private void dismiss(UUID owner) {
         List<Companion> team = teams.remove(owner);
@@ -38,19 +64,8 @@ public class MedievalBot implements ModInitializer {
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) -> dispatcher.register(
                 Commands.literal("bot")
                         .then(Commands.literal("panggil").executes(ctx -> {
-                            ServerPlayer player = ctx.getSource().getPlayerOrException();
-                            config = Config.load();
-                            dismiss(player.getUUID());
-                            List<Companion> team = new ArrayList<>();
-                            Map<net.minecraft.world.item.Item, Integer> bag = new HashMap<>();
-                            for (Role role : Role.values()) {
-                                Companion bot = new Companion(config, player.getUUID(), role, bag);
-                                team.add(bot);
-                                bot.spawn(player);
-                                if (role == Role.MINING) bot.voice("halo");
-                                bot.say(player, "Halo, aku " + role.displayName + ", " + role.job + " kamu.");
-                            }
-                            teams.put(player.getUUID(), team);
+                            // dipanggil di tick berikutnya: di dalam perintah, summon tertunda
+                            toSummon.add(ctx.getSource().getPlayerOrException().getUUID());
                             return 1;
                         }))
                         .then(Commands.literal("pergi").executes(ctx -> {
@@ -105,6 +120,14 @@ public class MedievalBot implements ModInitializer {
                         return InteractionResult.SUCCESS;
                     }
             return InteractionResult.PASS;
+        });
+
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            for (UUID id : toSummon) {
+                ServerPlayer player = server.getPlayerList().getPlayer(id);
+                if (player != null) summon(player);
+            }
+            toSummon.clear();
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server ->
