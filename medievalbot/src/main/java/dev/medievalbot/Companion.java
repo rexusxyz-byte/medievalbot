@@ -94,7 +94,7 @@ public class Companion {
 
     public Companion(Config config, UUID owner, Role role, Map<Item, Integer> bag) {
         this.bag = bag;
-        this.planner = new Planner(bag);
+        this.planner = new Planner(bag, role);
         this.config = config;
         this.owner = owner;
         this.role = role;
@@ -444,7 +444,8 @@ public class Companion {
     }
 
     private boolean hasHoe() {
-        return bag.entrySet().stream().anyMatch(e -> e.getValue() > 0 && Planner.id(e.getKey()).endsWith("_hoe"));
+        return role == Role.TANI // Sora sudah memegang cangkul
+                || bag.entrySet().stream().anyMatch(e -> e.getValue() > 0 && Planner.id(e.getKey()).endsWith("_hoe"));
     }
 
     private boolean nearWater(ServerLevel level, BlockPos pos) {
@@ -578,6 +579,10 @@ public class Companion {
         ItemStack tool = ItemStack.EMPTY;
         for (Item item : bag.keySet())
             if (bag.get(item) > 0 && new ItemStack(item).isCorrectToolForDrops(state)) tool = new ItemStack(item);
+        // alat bawaan di tangan ikut dipakai
+        Item own = role == Role.MINING ? Items.IRON_PICKAXE : role == Role.BAHAN ? Items.IRON_AXE : Items.IRON_HOE;
+        if (tool.isEmpty() && (new ItemStack(own).isCorrectToolForDrops(state)
+                || role == Role.BAHAN && state.is(BlockTags.LOGS))) tool = new ItemStack(own);
         // lama memukul tergantung kerasnya blok, mirip pemain
         int needed = Math.max(12, (int) (state.getDestroySpeed(level, ore) * (tool.isEmpty() ? 30 : 15)));
         if (++breaking % 5 == 1) {

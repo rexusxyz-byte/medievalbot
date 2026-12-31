@@ -42,7 +42,12 @@ public class Planner {
     private ServerLevel level;
     private BlockPos center;
 
-    public Planner(Map<Item, Integer> bag) { this.bag = bag; }
+    private final Role role;
+
+    public Planner(Map<Item, Integer> bag, Role role) {
+        this.bag = bag;
+        this.role = role;
+    }
 
     static String id(Item item) { return BuiltInRegistries.ITEM.getKey(item).getPath(); }
 
@@ -96,6 +101,8 @@ public class Planner {
     private boolean hasTool(String tool) {
         List<String> tiers = List.of("wooden", "stone", "iron", "diamond", "netherite");
         int need = tiers.indexOf(tool.substring(0, tool.indexOf('_')));
+        // Yuki sudah memegang beliung besi, jadi tidak perlu bikin lagi
+        if (role == Role.MINING && need <= tiers.indexOf("iron")) return true;
         for (int i = need; i < tiers.size(); i++)
             if (has(byName(tiers.get(i) + "_pickaxe")) > 0) return true;
         return false;
