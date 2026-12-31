@@ -21,7 +21,12 @@ public class Brain {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final Deque<JsonObject> history = new ArrayDeque<>();
 
-    public Brain(Config config) { this.config = config; }
+    private final Role role;
+
+    public Brain(Config config, Role role) {
+        this.config = config;
+        this.role = role;
+    }
 
     private static JsonObject message(String role, String content) {
         JsonObject o = new JsonObject();
@@ -38,7 +43,7 @@ public class Brain {
     public CompletableFuture<Reply> think(String input, String situation) {
         if (!config.hasAi()) return CompletableFuture.completedFuture(offline(input));
 
-        String system = "Namamu " + config.name + ", karakter di Minecraft. " + config.personality
+        String system = "Namamu " + role.displayName + ", karakter di Minecraft. " + role.persona()
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
                 + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|resume|stop|undo\","
                 + "\"structure\":\"rumah|menara|sumur|tembok|pasar (build), atau id item Minecraft + jumlah seperti \\\"iron_pickaxe 1\\\" (gather/craft), atau id mob seperti \\\"cow\\\" (attack)\"}. "
@@ -107,8 +112,8 @@ public class Brain {
         java.util.List<String> words = java.util.List.of(t.split("\\W+"));
         if (words.contains("setor")) return new Reply("Siap.", "give", "");
         if (words.contains("tas")) return new Reply("Cek tas dulu.", "bag", "");
-        if (t.contains("jaga")) return new Reply("Aku jagain.", "guard", t.contains("base") || t.contains("rumah") ? "base" : "");
-        if (t.contains("tani") || t.contains("kebun") || t.contains("panen")) return new Reply("Siap bos.", "farm", "");
+        if (t.contains("jaga")) return new Reply("Tenang nak, aku jagain.", "guard", t.contains("base") || t.contains("rumah") ? "base" : "");
+        if (t.contains("tani") || t.contains("kebun") || t.contains("panen")) return new Reply("Iya nak.", "farm", "");
         if (t.contains("lanjut")) return new Reply("Lanjut kerja.", "resume", "");
         for (String s : Builder.TYPES) {
             if (t.contains(s) && (t.contains("bangun") || t.contains("buat") || t.contains("bikin")))
@@ -125,11 +130,11 @@ public class Brain {
                     java.util.Map.entry("babi", "pig"), java.util.Map.entry("domba", "sheep"),
                     java.util.Map.entry("ayam", "chicken"), java.util.Map.entry("laba", "spider")).getOrDefault(name, name);
             if (java.util.List.of("serang", "buru", "bunuh").contains(verb))
-                return new Reply("Siap bos, aku serang " + name + ".", "attack", name);
+                return new Reply("Iya nak, aku serang " + name + ".", "attack", name);
             if (java.util.List.of("cari", "ambil", "tambang", "tebang", "craft", "buat", "bikin", "lebur").contains(verb))
-                return new Reply("Siap bos.", "craft", name + " " + (count.isEmpty() ? "1" : count));
+                return new Reply("Iya nak.", "craft", name + " " + (count.isEmpty() ? "1" : count));
         }
-        if (t.contains("ikut")) return new Reply("Ayo, aku di belakangmu.", "follow", "");
+        if (t.contains("ikut")) return new Reply("Ayo nak, Mama di belakangmu.", "follow", "");
         if (t.contains("tunggu") || t.contains("diam")) return new Reply("Aku tunggu di sini.", "stay", "");
         if (t.contains("sini")) return new Reply("Datang!", "come", "");
         if (words.contains("stop") || t.contains("berhenti")) return new Reply("Oke, berhenti.", "stop", "");

@@ -11,13 +11,20 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 public class MedievalBot implements ModInitializer {
-    private final Map<UUID, Companion> companions = new HashMap<>();
+    private final Map<UUID, List<Companion>> teams = new HashMap<>(); // urutan sama dengan Role
     private Config config;
+
+    private void dismiss(UUID owner) {
+        List<Companion> team = teams.remove(owner);
+        if (team != null) team.forEach(Companion::remove);
+    }
 
     @Override
     public void onInitialize() {
@@ -28,42 +35,52 @@ public class MedievalBot implements ModInitializer {
                         .then(Commands.literal("panggil").executes(ctx -> {
                             ServerPlayer player = ctx.getSource().getPlayerOrException();
                             config = Config.load();
-                            Companion old = companions.remove(player.getUUID());
-                            if (old != null) old.remove();
-                            Companion bot = new Companion(config, player.getUUID());
-                            companions.put(player.getUUID(), bot);
-                            bot.spawn(player);
-                            bot.say(player, "Halo! Panggil namaku di chat kalau mau ngobrol.");
+                            dismiss(player.getUUID());
+                            List<Companion> team = new ArrayList<>();
+                            for (Role role : Role.values()) {
+                                Companion bot = new Companion(config, player.getUUID(), role);
+                                team.add(bot);
+                                bot.spawn(player);
+                                bot.say(player, "Halo nak, aku " + role.displayName + ", " + role.job + "mu.");
+                            }
+                            teams.put(player.getUUID(), team);
                             return 1;
                         }))
                         .then(Commands.literal("pergi").executes(ctx -> {
-                            Companion bot = companions.remove(ctx.getSource().getPlayerOrException().getUUID());
-                            if (bot != null) bot.remove();
+                            dismiss(ctx.getSource().getPlayerOrException().getUUID());
                             return 1;
                         }))
                         .then(Commands.literal("bangun")
                                 .then(Commands.argument("jenis", StringArgumentType.word()).executes(ctx -> {
                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
-                                    Companion bot = companions.get(player.getUUID());
-                                    if (bot == null) player.sendSystemMessage(Component.literal("Ketik /bot panggil dulu."));
-                                    else bot.build(player, StringArgumentType.getString(ctx, "jenis").toLowerCase());
+                                    List<Companion> team = teams.get(player.getUUID());
+                                    if (team == null) player.sendSystemMessage(Component.literal("Ketik /bot panggil dulu."));
+                                    else team.get(Role.BAHAN.ordinal())
+                                            .build(player, StringArgumentType.getString(ctx, "jenis").toLowerCase());
                                     return 1;
                                 })))));
 
-        // bot menjawab kalau namanya disebut di chat
+        // sebut nama bot, atau "kalian" untuk ketiganya
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
-            Companion bot = companions.get(sender.getUUID());
+            List<Companion> team = teams.get(sender.getUUID());
+            if (team == null) return;
             String text = message.signedContent();
-            if (bot == null || !text.toLowerCase().contains(config.name.toLowerCase())) return;
+            String lower = text.toLowerCase();
             MinecraftServer server = ((net.minecraft.server.level.ServerLevel) sender.level()).getServer();
-            server.execute(() -> bot.hear(server, text));
+            for (Role role : Role.values()) {
+                if (!lower.contains("kalian") && !lower.matches("(?s).*\\b" + role.skin + "\\b.*")) continue;
+                Companion bot = team.get(role.ordinal());
+                String order = text.replaceAll("(?i)\\bkalian\\b", "").trim();
+                server.execute(() -> bot.hear(server, order));
+            }
         });
 
-        ServerTickEvents.END_SERVER_TICK.register(server -> companions.values().forEach(bot -> bot.tick(server)));
+        ServerTickEvents.END_SERVER_TICK.register(server ->
+                teams.values().forEach(team -> team.forEach(bot -> bot.tick(server))));
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
-            companions.values().forEach(Companion::remove);
-            companions.clear();
+            teams.values().forEach(team -> team.forEach(Companion::remove));
+            teams.clear();
         });
     }
 }

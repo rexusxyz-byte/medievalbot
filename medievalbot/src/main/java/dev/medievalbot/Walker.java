@@ -6,7 +6,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -100,7 +100,7 @@ public class Walker {
         return result;
     }
 
-    public Result go(Mob body, BlockPos target, double reach) {
+    public Result go(LivingEntity body, BlockPos target, double reach) {
         ServerLevel level = (ServerLevel) body.level();
         if (body.blockPosition().distSqr(target) <= reach * reach) {
             reset();
@@ -146,7 +146,7 @@ public class Walker {
         return Result.MOVING;
     }
 
-    static void look(Mob body, Vec3 target) {
+    static void look(LivingEntity body, Vec3 target) {
         double dx = target.x - body.getX(), dz = target.z - body.getZ();
         double dy = target.y - body.getEyeY();
         float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));

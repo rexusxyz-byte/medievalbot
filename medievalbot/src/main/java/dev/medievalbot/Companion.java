@@ -11,7 +11,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -39,6 +38,8 @@ public class Companion {
     private enum Mode { FOLLOW, STAY }
 
     private final Config config;
+    private final Role role;
+    private int fedTick = -6000;
     private final Brain brain;
     private final Builder builder = new Builder();
     private final Walker walker = new Walker();
@@ -48,7 +49,7 @@ public class Companion {
     private final Planner planner = new Planner(bag);
     private final Set<BlockPos> unreachable = new HashSet<>();
 
-    private Mob body;
+    private LivingEntity body;
     private Mode mode = Mode.FOLLOW;
     private int idleTicks;
     private boolean thinking;
@@ -70,10 +71,11 @@ public class Companion {
     private BlockPos farm;        // pusat kebun
     private BlockPos plot;
 
-    public Companion(Config config, UUID owner) {
+    public Companion(Config config, UUID owner, Role role) {
         this.config = config;
         this.owner = owner;
-        this.brain = new Brain(config);
+        this.role = role;
+        this.brain = new Brain(config, role);
     }
 
     private ServerLevel level() { return (ServerLevel) body.level(); }
@@ -81,15 +83,19 @@ public class Companion {
     public void spawn(ServerPlayer player) {
         remove();
         ServerLevel level = (ServerLevel) player.level();
-        body = (Mob) EntityType.VILLAGER.create(level, EntitySpawnReason.COMMAND);
-        if (body == null) return;
-        body.snapTo(player.getX() + 1, player.getY(), player.getZ() + 1, 0, 0);
-        body.setCustomName(Component.literal(config.name));
-        body.setCustomNameVisible(true);
-        body.setNoAi(true);
-        body.setInvulnerable(true);
-        body.setPersistenceRequired();
-        level.addFreshEntity(body);
+        // mannequin = entity berbentuk player, skinnya dari file di dalam mod
+        UUID id = UUID.randomUUID();
+        long hi = id.getMostSignificantBits(), lo = id.getLeastSignificantBits();
+        String command = String.format(java.util.Locale.ROOT,
+                "summon minecraft:mannequin %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],CustomName:\"%s\",CustomNameVisible:1b,"
+                        + "profile:{texture:\"medievalbot:entity/%s\",model:\"wide\"},immovable:1b,hide_description:1b,"
+                        + "Invulnerable:1b,NoGravity:1b}",
+                player.getX() + role.ordinal() - 1, player.getY(), player.getZ() + 1.5,
+                (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo, role.displayName, role.skin);
+        MinecraftServer server = level.getServer();
+        server.getCommands().performPrefixedCommand(
+                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
+        body = (LivingEntity) level.getEntity(id);
         mode = Mode.FOLLOW;
     }
 
@@ -100,7 +106,7 @@ public class Companion {
     }
 
     public void say(ServerPlayer player, String text) {
-        player.sendSystemMessage(Component.literal("<" + config.name + "> " + text));
+        player.sendSystemMessage(Component.literal("<" + role.displayName + "> " + text));
     }
 
     private void stopWork() {
@@ -135,7 +141,7 @@ public class Companion {
         String situation = "waktu " + (level().isBrightOutside() ? "siang" : "malam")
                 + ", cuaca " + (level().isRaining() ? "hujan" : "cerah")
                 + ", nyawa pemain " + (int) player.getHealth() + "/20, " + describeBag();
-        brain.think(input.replaceAll("(?i)" + java.util.regex.Pattern.quote(config.name), "").trim(), situation)
+        brain.think(input.replaceAll("(?i)" + java.util.regex.Pattern.quote(role.displayName), "").trim(), situation)
                 .whenComplete((reply, error) -> server.execute(() -> {
                     thinking = false;
                     ServerPlayer now = server.getPlayerList().getPlayer(owner);
@@ -162,6 +168,7 @@ public class Companion {
                 }
             }
             case "farm" -> {
+                if (role != Role.TANI) { say(player, "Urusan kebun itu bagiannya Sora, nak."); return; }
                 stopWork();
                 base = null;
                 farm = player.blockPosition();
@@ -181,6 +188,11 @@ public class Companion {
                 int count = 1;
                 if (target.length > 1) try { count = Integer.parseInt(target[1]); } catch (NumberFormatException ignored) { }
                 stopWork();
+                Role expert = Role.forItem(Planner.id(item));
+                if (expert != null && expert != role) {
+                    say(player, "Itu tugasnya " + expert.displayName + ", nak. Panggil dia ya.");
+                    return;
+                }
                 wanted = item;
                 wantedCount = bag.getOrDefault(item, 0) + Math.max(1, Math.min(count, 256));
             }
@@ -210,7 +222,7 @@ public class Companion {
 
     private void give(ServerPlayer player) {
         if (body.distanceTo(player) > 6) {
-            say(player, "Kejauhan bos, deketin aku dulu.");
+            say(player, "Sini mendekat dulu, nak.");
             return;
         }
         bag.forEach((item, n) -> {
@@ -222,7 +234,7 @@ public class Companion {
             }
         });
         bag.clear();
-        say(player, "Nih bos.");
+        say(player, "Ini buat kamu, nak.");
     }
 
     private void pause(ServerPlayer player, String why) {
@@ -233,7 +245,7 @@ public class Companion {
     }
 
     private void finished(ServerPlayer player) {
-        say(player, "Beres bos: " + Planner.id(wanted) + ".");
+        say(player, "Sudah beres, nak: " + Planner.id(wanted) + ".");
         wanted = null;
     }
 
@@ -421,6 +433,16 @@ public class Companion {
         return true;
     }
 
+    /** Dimanja: kalau pemain lapar, Sora membawakan roti (paling sering 5 menit sekali). */
+    private void spoil(MinecraftServer server, ServerPlayer player) {
+        if (server.getTickCount() - fedTick < 6000 || player.getFoodData().getFoodLevel() >= 14
+                || body.level() != player.level() || body.distanceTo(player) > 8) return;
+        fedTick = server.getTickCount();
+        ItemStack bread = new ItemStack(Items.BREAD, 4);
+        if (!player.getInventory().add(bread)) player.drop(bread, false);
+        say(player, "Aduh, kamu lapar ya nak? Nih roti, dimakan dulu.");
+    }
+
     private void pay(int logs, int stone, int sand) {
         for (Item item : new HashSet<>(bag.keySet())) {
             if (!Planner.isLog(item)) continue;
@@ -524,6 +546,7 @@ public class Companion {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
         walker.canDig = true;
+        if (role == Role.TANI) spoil(server, player);
         if (base != null && defend()) return;
         walker.canDig = true;
 
@@ -583,7 +606,7 @@ public class Companion {
             if (config.hasAi()) {
                 hear(server, "(Pemain diam saja. Mulai obrolan atau usulkan sesuatu atas kemauanmu sendiri. action harus none.)");
             } else {
-                say(player, "Sepi juga ya. Mau aku bangunkan menara?");
+                say(player, "Jangan lupa minum ya, nak. Mau dibantu apa?");
             }
         }
     }
