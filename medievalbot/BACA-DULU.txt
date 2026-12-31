@@ -1,0 +1,41 @@
+MEDIEVAL BOT - Minecraft Java 1.21.11 (Fabric)
+Catatan: kode ini BELUM di-compile atau dites.
+
+A. BUILD JADI .jar (gratis, lewat GitHub)
+1. Buat akun github.com, buat repository baru.
+2. Ekstrak zip. Upload semua isi folder medievalbot ("uploading an existing file").
+3. Folder .github sering tidak ikut ter-upload. Kalau begitu: Add file > Create new file,
+   nama: .github/workflows/build.yml , tempel isi file aslinya, Commit.
+4. Buka tab Actions, tunggu centang hijau, unduh "medievalbot-jar", ekstrak.
+   Kalau silang merah, salin pesan errornya dan kirim ke Claude.
+   (Punya JDK 21 + Gradle 9.2 di PC? Cukup jalankan: gradle build)
+
+B. PASANG
+Install Fabric Loader untuk 1.21.11, lalu taruh medievalbot-1.0.0.jar (bukan -sources)
+dan Fabric API 1.21.11 di folder mods.
+
+C. AKTIFKAN OTAK AI
+1. Jalankan game sekali, lalu tutup.
+2. Ambil API key gratis (ada batas pemakaian) di aistudio.google.com.
+3. Buka config/medievalbot.json, isi "apiKey". Jangan bagikan file ini.
+   Alternatif offline: Ollama, ubah apiUrl ke http://localhost:11434/v1/chat/completions
+   dan model ke nama model yang sudah diunduh.
+Chat yang menyebut nama bot dikirim ke penyedia AI tersebut.
+
+D. MAIN
+/bot panggil          memunculkan bot
+/bot bangun rumah     rumah | menara | sumur | tembok | pasar
+/bot pergi            menghilangkan bot
+Di chat: "Arya ikut aku", "Arya tunggu", "Arya bikin menara", "Arya bongkar", "Arya apa kabar?"
+KERJA BABU
+"Arya cari kayu" / "cari batu" / "cari pasir"  (16 blok sekali suruh)
+"Arya tas"      lihat bahan di tasnya
+"Arya setor"    serahkan semua bahan ke kamu
+"Arya jaga aku" pukul monster di dekatnya
+"Arya lanjut"   teruskan kerja setelah kehabisan bahan di sekitar
+"Arya berhenti" hentikan semua kerjaan
+Sebelum membangun, bot mencari sendiri bahan yang kurang (radius 24 blok).
+Isi tas hilang kalau bot dipanggil ulang, diusir, atau game ditutup.
+Dia benar-benar menebang pohon dan menggali batu/pasir di sekitarnya.
+
+Hadap ke tanah datar yang kosong sebelum menyuruh membangun.

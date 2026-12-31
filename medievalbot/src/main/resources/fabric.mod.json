@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "medievalbot",
+  "version": "1.0.0",
+  "name": "Medieval Bot",
+  "description": "Teman AI yang bisa diajak ngobrol, disuruh, dan membangun gaya medieval.",
+  "environment": "*",
+  "entrypoints": { "main": ["dev.medievalbot.MedievalBot"] },
+  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*" }
+}
