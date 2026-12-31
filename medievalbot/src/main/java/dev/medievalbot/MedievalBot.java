@@ -5,7 +5,10 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
@@ -75,6 +78,20 @@ public class MedievalBot implements ModInitializer {
                 String order = text.replaceAll("(?i)\\bkalian\\b", "").trim();
                 server.execute(() -> bot.hear(server, order));
             }
+        });
+
+        // klik kanan dengan tangan kosong = elus
+        UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND || !(player instanceof ServerPlayer serverPlayer)
+                    || !player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
+            List<Companion> team = teams.get(player.getUUID());
+            if (team != null)
+                for (Companion bot : team)
+                    if (bot.is(entity)) {
+                        bot.pet(serverPlayer);
+                        return InteractionResult.SUCCESS;
+                    }
+            return InteractionResult.PASS;
         });
 
         ServerTickEvents.END_SERVER_TICK.register(server ->

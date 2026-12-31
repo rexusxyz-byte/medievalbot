@@ -53,6 +53,10 @@ public class Companion {
     private final Planner planner;
     private final List<Entity> hat = new ArrayList<>();
     private BlockPos ranch;
+    private String shownMood = "";
+    private int age;
+    private int petAge = -1000;
+    private Vec3 lastPos = Vec3.ZERO;
     private final Set<BlockPos> unreachable = new HashSet<>();
 
     private LivingEntity body;
@@ -104,7 +108,16 @@ public class Companion {
         server.getCommands().performPrefixedCommand(
                 server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
         body = (LivingEntity) level.getEntity(id);
-        if (body != null) wearHat(level);
+        if (body != null) {
+            wearHat(level);
+            shownMood = "";
+            String tool = switch (role) {
+                case MINING -> "iron_pickaxe";
+                case BAHAN -> "iron_axe";
+                case TANI -> "iron_hoe";
+            };
+            run("item replace entity " + body.getUUID() + " weapon.mainhand with minecraft:" + tool);
+        }
         mode = Mode.FOLLOW;
     }
 
@@ -600,48 +613,152 @@ public class Companion {
         moveHat();
     }
 
-    // bagian topi: blok, x, y, z (dari atas kepala), lebar, tinggi, panjang
+    // potongan 3D: blok, x, y (dari puncak kepala), z, lebar, tinggi, panjang, goyangan
     private Object[][] hatParts() {
         return switch (role) {
-            case MINING -> new Object[][]{ // helm proyek dengan senter
-                    {"yellow_concrete", 0.0, -0.08, 0.0, 0.56, 0.22, 0.56},
-                    {"yellow_concrete", 0.0, -0.08, 0.05, 0.62, 0.05, 0.72},
-                    {"yellow_concrete", 0.0, 0.14, 0.0, 0.36, 0.08, 0.36},
-                    {"sea_lantern", 0.0, 0.0, 0.31, 0.14, 0.11, 0.08},
-                    // ekor kuda, poni, sabuk alat
-                    {"black_wool", 0.0, -0.30, -0.33, 0.22, 0.22, 0.18},
-                    {"black_wool", 0.0, -0.95, -0.38, 0.16, 0.68, 0.12},
-                    {"black_wool", -0.17, -0.17, 0.27, 0.16, 0.14, 0.04},
-                    {"black_wool", 0.29, -0.55, 0.05, 0.07, 0.50, 0.20},
-                    {"black_wool", -0.29, -0.55, 0.05, 0.07, 0.50, 0.20},
-                    {"yellow_terracotta", 0.0, -1.18, 0.0, 0.56, 0.10, 0.32},
-                    {"iron_block", 0.20, -1.34, 0.17, 0.08, 0.18, 0.06}};
-            case BAHAN -> new Object[][]{ // topi koboi
-                    {"dark_oak_planks", 0.0, -0.04, 0.0, 0.95, 0.05, 0.80},
-                    {"dark_oak_planks", -0.46, 0.0, 0.0, 0.08, 0.09, 0.70},
-                    {"dark_oak_planks", 0.46, 0.0, 0.0, 0.08, 0.09, 0.70},
-                    {"brown_terracotta", 0.0, 0.01, 0.0, 0.46, 0.26, 0.46},
-                    {"red_concrete", 0.0, 0.02, 0.0, 0.48, 0.06, 0.48},
-                    // twintail pendek, poni, rok dua tingkat
-                    {"oxidized_copper", 0.36, -0.62, -0.10, 0.18, 0.52, 0.20},
-                    {"oxidized_copper", -0.36, -0.62, -0.10, 0.18, 0.52, 0.20},
-                    {"oxidized_copper", 0.12, -0.15, 0.27, 0.26, 0.12, 0.04},
-                    {"brown_terracotta", 0.0, -1.22, 0.0, 0.58, 0.14, 0.36},
-                    {"brown_terracotta", 0.0, -1.38, 0.0, 0.66, 0.17, 0.44},
-                    {"red_concrete", 0.0, -0.62, 0.15, 0.20, 0.12, 0.06}};
-            case TANI -> new Object[][]{ // topi jerami
-                    {"hay_block", 0.0, -0.05, 0.0, 1.00, 0.05, 1.00},
-                    {"hay_block", 0.0, 0.0, 0.0, 0.52, 0.20, 0.52},
-                    {"green_wool", 0.0, 0.01, 0.0, 0.54, 0.05, 0.54},
-                    // dua kepang berpita, poni, celemek
-                    {"brown_wool", 0.27, -0.75, 0.08, 0.13, 0.58, 0.13},
-                    {"brown_wool", -0.27, -0.75, 0.08, 0.13, 0.58, 0.13},
-                    {"yellow_wool", 0.27, -0.84, 0.08, 0.15, 0.09, 0.15},
-                    {"yellow_wool", -0.27, -0.84, 0.08, 0.15, 0.09, 0.15},
-                    {"brown_wool", 0.0, -0.16, 0.27, 0.44, 0.12, 0.04},
-                    {"green_concrete", 0.0, -1.38, 0.0, 0.60, 0.30, 0.34},
-                    {"white_wool", 0.0, -1.36, 0.18, 0.32, 0.34, 0.03}};
+            case MINING -> new Object[][]{
+                    {"yellow_concrete", 0.000, -0.060, 0.000, 0.620, 0.060, 0.341, 0.0},
+                    {"yellow_concrete", 0.000, -0.058, 0.000, 0.341, 0.060, 0.620, 0.0},
+                    {"yellow_concrete", 0.000, -0.056, 0.000, 0.508, 0.060, 0.508, 0.0},
+                    {"yellow_concrete", 0.000, 0.000, 0.000, 0.520, 0.140, 0.286, 0.0},
+                    {"yellow_concrete", 0.000, 0.002, 0.000, 0.286, 0.140, 0.520, 0.0},
+                    {"yellow_concrete", 0.000, 0.004, 0.000, 0.426, 0.140, 0.426, 0.0},
+                    {"yellow_concrete", 0.000, 0.140, 0.000, 0.360, 0.080, 0.198, 0.0},
+                    {"yellow_concrete", 0.000, 0.142, 0.000, 0.198, 0.080, 0.360, 0.0},
+                    {"yellow_concrete", 0.000, 0.144, 0.000, 0.295, 0.080, 0.295, 0.0},
+                    {"orange_concrete", 0.000, 0.215, 0.000, 0.080, 0.030, 0.400, 0.0},
+                    {"iron_block", 0.000, 0.000, 0.300, 0.180, 0.130, 0.050, 0.0},
+                    {"sea_lantern", 0.000, 0.020, 0.330, 0.120, 0.090, 0.030, 0.0},
+                    {"black_wool", -0.190, -0.200, 0.262, 0.092, 0.170, 0.035, 0.0},
+                    {"black_wool", -0.095, -0.140, 0.268, 0.092, 0.110, 0.035, 0.0},
+                    {"black_wool", 0.000, -0.170, 0.262, 0.092, 0.140, 0.035, 0.0},
+                    {"black_wool", 0.095, -0.120, 0.268, 0.092, 0.090, 0.035, 0.0},
+                    {"black_wool", 0.190, -0.200, 0.262, 0.092, 0.170, 0.035, 0.0},
+                    {"black_wool", 0.285, -0.520, 0.120, 0.060, 0.480, 0.120, 0.5},
+                    {"black_wool", -0.285, -0.520, 0.120, 0.060, 0.480, 0.120, 0.5},
+                    {"black_wool", 0.000, -0.480, -0.280, 0.500, 0.460, 0.070, 0.0},
+                    {"yellow_wool", 0.000, -0.240, -0.340, 0.180, 0.090, 0.120, 0.0},
+                    {"black_wool", 0.000, -0.500, -0.400, 0.240, 0.300, 0.160, 1.0},
+                    {"black_wool", 0.000, -0.800, -0.430, 0.190, 0.320, 0.130, 2.0},
+                    {"black_wool", 0.000, -1.060, -0.420, 0.110, 0.280, 0.090, 3.0},
+                    {"yellow_terracotta", 0.000, -1.180, 0.000, 0.560, 0.100, 0.320, 0.0},
+                    {"iron_block", 0.200, -1.340, 0.170, 0.080, 0.180, 0.060, 0.0}};
+            case BAHAN -> new Object[][]{
+                    {"dark_oak_planks", 0.000, -0.050, 0.000, 0.900, 0.040, 0.495, 0.0},
+                    {"dark_oak_planks", 0.000, -0.048, 0.000, 0.495, 0.040, 0.900, 0.0},
+                    {"dark_oak_planks", 0.000, -0.046, 0.000, 0.738, 0.040, 0.738, 0.0},
+                    {"dark_oak_planks", 0.430, -0.010, 0.000, 0.070, 0.060, 0.500, 0.0},
+                    {"dark_oak_planks", -0.430, -0.010, 0.000, 0.070, 0.060, 0.500, 0.0},
+                    {"dark_oak_planks", 0.470, 0.040, 0.000, 0.050, 0.050, 0.340, 0.0},
+                    {"dark_oak_planks", -0.470, 0.040, 0.000, 0.050, 0.050, 0.340, 0.0},
+                    {"brown_terracotta", 0.000, -0.010, 0.000, 0.500, 0.200, 0.275, 0.0},
+                    {"brown_terracotta", 0.000, -0.008, 0.000, 0.275, 0.200, 0.500, 0.0},
+                    {"brown_terracotta", 0.000, -0.006, 0.000, 0.410, 0.200, 0.410, 0.0},
+                    {"brown_terracotta", 0.120, 0.190, 0.000, 0.170, 0.060, 0.400, 0.0},
+                    {"brown_terracotta", -0.120, 0.190, 0.000, 0.170, 0.060, 0.400, 0.0},
+                    {"red_concrete", 0.000, 0.020, 0.000, 0.520, 0.055, 0.286, 0.0},
+                    {"red_concrete", 0.000, 0.022, 0.000, 0.286, 0.055, 0.520, 0.0},
+                    {"red_concrete", 0.000, 0.024, 0.000, 0.426, 0.055, 0.426, 0.0},
+                    {"gold_block", 0.000, 0.020, 0.270, 0.080, 0.070, 0.030, 0.0},
+                    {"oxidized_copper", -0.190, -0.230, 0.262, 0.092, 0.200, 0.035, 0.0},
+                    {"oxidized_copper", -0.095, -0.150, 0.268, 0.092, 0.120, 0.035, 0.0},
+                    {"oxidized_copper", 0.000, -0.120, 0.262, 0.092, 0.090, 0.035, 0.0},
+                    {"oxidized_copper", 0.095, -0.180, 0.268, 0.092, 0.150, 0.035, 0.0},
+                    {"oxidized_copper", 0.190, -0.140, 0.262, 0.092, 0.110, 0.035, 0.0},
+                    {"oxidized_copper", 0.285, -0.450, 0.100, 0.070, 0.420, 0.140, 0.5},
+                    {"oxidized_copper", -0.285, -0.450, 0.100, 0.070, 0.420, 0.140, 0.5},
+                    {"oxidized_copper", 0.000, -0.550, -0.280, 0.480, 0.520, 0.060, 0.0},
+                    {"weathered_copper", 0.100, -0.660, -0.310, 0.140, 0.550, 0.050, 1.0},
+                    {"weathered_copper", -0.130, -0.600, -0.310, 0.110, 0.450, 0.050, 1.0},
+                    {"red_wool", 0.340, -0.220, -0.080, 0.120, 0.090, 0.140, 0.0},
+                    {"red_wool", -0.340, -0.220, -0.080, 0.120, 0.090, 0.140, 0.0},
+                    {"oxidized_copper", 0.400, -0.520, -0.100, 0.190, 0.300, 0.200, 1.0},
+                    {"oxidized_copper", -0.400, -0.520, -0.100, 0.190, 0.300, 0.200, 1.0},
+                    {"oxidized_copper", 0.430, -0.760, -0.100, 0.150, 0.260, 0.160, 2.0},
+                    {"oxidized_copper", -0.430, -0.760, -0.100, 0.150, 0.260, 0.160, 2.0},
+                    {"oxidized_copper", 0.450, -0.940, -0.100, 0.090, 0.200, 0.100, 3.0},
+                    {"oxidized_copper", -0.450, -0.940, -0.100, 0.090, 0.200, 0.100, 3.0},
+                    {"brown_terracotta", 0.000, -1.220, 0.000, 0.580, 0.140, 0.360, 0.0},
+                    {"brown_terracotta", 0.000, -1.380, 0.000, 0.660, 0.170, 0.440, 0.5},
+                    {"red_concrete", 0.000, -0.620, 0.150, 0.200, 0.120, 0.060, 0.0}};
+            case TANI -> new Object[][]{
+                    {"bamboo_planks", 0.000, -0.070, 0.000, 1.040, 0.035, 0.572, 0.0},
+                    {"bamboo_planks", 0.000, -0.068, 0.000, 0.572, 0.035, 1.040, 0.0},
+                    {"bamboo_planks", 0.000, -0.066, 0.000, 0.853, 0.035, 0.853, 0.0},
+                    {"bamboo_mosaic", 0.000, -0.045, 0.000, 0.900, 0.035, 0.495, 0.0},
+                    {"bamboo_mosaic", 0.000, -0.043, 0.000, 0.495, 0.035, 0.900, 0.0},
+                    {"bamboo_mosaic", 0.000, -0.041, 0.000, 0.738, 0.035, 0.738, 0.0},
+                    {"bamboo_mosaic", 0.000, -0.010, 0.000, 0.540, 0.140, 0.297, 0.0},
+                    {"bamboo_mosaic", 0.000, -0.008, 0.000, 0.297, 0.140, 0.540, 0.0},
+                    {"bamboo_mosaic", 0.000, -0.006, 0.000, 0.443, 0.140, 0.443, 0.0},
+                    {"bamboo_mosaic", 0.000, 0.130, 0.000, 0.460, 0.070, 0.253, 0.0},
+                    {"bamboo_mosaic", 0.000, 0.132, 0.000, 0.253, 0.070, 0.460, 0.0},
+                    {"bamboo_mosaic", 0.000, 0.134, 0.000, 0.377, 0.070, 0.377, 0.0},
+                    {"bamboo_planks", 0.000, 0.190, 0.000, 0.320, 0.040, 0.176, 0.0},
+                    {"bamboo_planks", 0.000, 0.192, 0.000, 0.176, 0.040, 0.320, 0.0},
+                    {"bamboo_planks", 0.000, 0.194, 0.000, 0.262, 0.040, 0.262, 0.0},
+                    {"green_wool", 0.000, 0.000, 0.000, 0.565, 0.065, 0.311, 0.0},
+                    {"green_wool", 0.000, 0.002, 0.000, 0.311, 0.065, 0.565, 0.0},
+                    {"green_wool", 0.000, 0.004, 0.000, 0.463, 0.065, 0.463, 0.0},
+                    {"green_wool", 0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
+                    {"green_wool", -0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
+                    {"green_wool", 0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
+                    {"green_wool", -0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
+                    {"yellow_wool", 0.220, 0.020, 0.220, 0.090, 0.090, 0.090, 0.0},
+                    {"white_wool", 0.290, 0.020, 0.190, 0.070, 0.070, 0.070, 0.0},
+                    {"brown_wool", -0.190, -0.210, 0.262, 0.092, 0.180, 0.035, 0.0},
+                    {"brown_wool", -0.095, -0.180, 0.268, 0.092, 0.150, 0.035, 0.0},
+                    {"brown_wool", 0.000, -0.150, 0.262, 0.092, 0.120, 0.035, 0.0},
+                    {"brown_wool", 0.095, -0.180, 0.268, 0.092, 0.150, 0.035, 0.0},
+                    {"brown_wool", 0.190, -0.210, 0.262, 0.092, 0.180, 0.035, 0.0},
+                    {"brown_wool", 0.000, -0.520, -0.270, 0.500, 0.480, 0.070, 0.0},
+                    {"brown_wool", 0.280, -0.550, 0.100, 0.140, 0.135, 0.140, 0.5},
+                    {"brown_wool", -0.280, -0.550, 0.100, 0.140, 0.135, 0.140, 0.5},
+                    {"brown_terracotta", 0.298, -0.680, 0.100, 0.132, 0.135, 0.132, 1.0},
+                    {"brown_terracotta", -0.298, -0.680, 0.100, 0.132, 0.135, 0.132, 1.0},
+                    {"brown_wool", 0.280, -0.810, 0.100, 0.124, 0.135, 0.124, 1.5},
+                    {"brown_wool", -0.280, -0.810, 0.100, 0.124, 0.135, 0.124, 1.5},
+                    {"brown_terracotta", 0.298, -0.940, 0.100, 0.116, 0.135, 0.116, 2.0},
+                    {"brown_terracotta", -0.298, -0.940, 0.100, 0.116, 0.135, 0.116, 2.0},
+                    {"yellow_wool", 0.280, -0.990, 0.100, 0.150, 0.060, 0.150, 2.5},
+                    {"yellow_wool", -0.280, -0.990, 0.100, 0.150, 0.060, 0.150, 2.5},
+                    {"brown_wool", 0.280, -1.090, 0.100, 0.090, 0.100, 0.090, 3.0},
+                    {"brown_wool", -0.280, -1.090, 0.100, 0.090, 0.100, 0.090, 3.0},
+                    {"green_concrete", 0.000, -1.380, 0.000, 0.600, 0.300, 0.340, 0.3},
+                    {"white_wool", 0.000, -1.360, 0.180, 0.320, 0.340, 0.030, 0.3}};
         };
+    }
+
+    private void run(String command) {
+        ServerLevel level = level();
+        MinecraftServer server = level.getServer();
+        server.getCommands().performPrefixedCommand(
+                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
+    }
+
+    private void face(String mood) {
+        if (mood.equals(shownMood)) return;
+        shownMood = mood;
+        run("data merge entity " + body.getUUID() + " {profile:{texture:\"medievalbot:entity/" + role.skin + mood
+                + "\",model:\"wide\"}}");
+    }
+
+    public boolean is(Entity entity) { return body != null && body == entity; }
+
+    /** Dielus: senyum, muncul hati, bersuara. */
+    public void pet(ServerPlayer player) {
+        if (age - petAge < 60) return;
+        petAge = age;
+        Walker.look(body, player.getEyePosition());
+        face("_happy");
+        run(String.format(java.util.Locale.ROOT, "particle minecraft:heart %.2f %.2f %.2f 0.3 0.2 0.3 0 7",
+                body.getX(), body.getY() + 2.3, body.getZ()));
+        voice("pet");
+        say(player, switch (role) {
+            case MINING -> "H-hei! Jangan elus-elus... sebentar aja ya.";
+            case BAHAN -> "Hehe! Lagi, lagi!";
+            case TANI -> "M-malu... tapi makasih.";
+        });
     }
 
     private void wearHat(ServerLevel level) {
@@ -665,8 +782,24 @@ public class Companion {
 
     private void moveHat() {
         if (body == null || body.isRemoved()) return;
-        for (Entity piece : hat)
-            piece.snapTo(body.getX(), body.getY() + 1.85, body.getZ(), body.getYHeadRot(), 0);
+        age++;
+        boolean walking = body.position().distanceToSqr(lastPos) > 0.0004;
+        lastPos = body.position();
+        // ekspresi: senyum setelah dielus, sesekali berkedip
+        face(age - petAge < 60 ? "_happy" : age % 70 < 3 ? "_blink" : "");
+        double yaw = Math.toRadians(body.getYHeadRot());
+        double rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
+        double frontX = -Math.sin(yaw), frontZ = Math.cos(yaw);
+        // jalan: rambut dan rok berayun; dielus: aksesori ikut bergoyang senang
+        boolean happy = age - petAge < 40;
+        double side = walking ? Math.sin(age * 0.45) * 0.035 : happy ? Math.sin(age * 0.9) * 0.03 : Math.sin(age * 0.08) * 0.006;
+        double back = walking ? 0.035 + Math.abs(Math.sin(age * 0.45)) * 0.02 : 0;
+        Object[][] parts = hatParts();
+        for (int i = 0; i < hat.size() && i < parts.length; i++) {
+            double sway = (double) parts[i][7];
+            hat.get(i).snapTo(body.getX() + (rightX * side - frontX * back) * sway, body.getY() + 1.85,
+                    body.getZ() + (rightZ * side - frontZ * back) * sway, body.getYHeadRot(), 0);
+        }
     }
 
     /** Beri makan hewan supaya berkembang biak, dan punguti hasilnya. */

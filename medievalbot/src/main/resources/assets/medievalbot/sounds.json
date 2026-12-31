@@ -73,5 +73,20 @@
   "sounds": [
    "medievalbot:voice/sora_fight"
   ]
+ },
+ "yuki.pet": {
+  "sounds": [
+   "medievalbot:voice/yuki_pet"
+  ]
+ },
+ "hana.pet": {
+  "sounds": [
+   "medievalbot:voice/hana_pet"
+  ]
+ },
+ "sora.pet": {
+  "sounds": [
+   "medievalbot:voice/sora_pet"
+  ]
  }
 }
