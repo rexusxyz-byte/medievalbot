@@ -40,8 +40,8 @@ public class Brain {
 
         String system = "Namamu " + config.name + ", karakter di Minecraft. " + config.personality
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
-                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|give|bag|guard|resume|stop|undo\","
-                + "\"structure\":\"rumah|menara|sumur|tembok|pasar (untuk build) atau kayu|batu|pasir (untuk gather)\"}. "
+                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|resume|stop|undo\","
+                + "\"structure\":\"rumah|menara|sumur|tembok|pasar (build), atau id item Minecraft + jumlah seperti \\\"iron_pickaxe 1\\\" (gather/craft), atau id mob seperti \\\"cow\\\" (attack)\"}. "
                 + "Kamu pembantu setia pemain: kalau disuruh, langsung kerjakan. "
                 + "Pakai action selain none hanya kalau pemain memang menyuruh.";
 
@@ -104,11 +104,6 @@ public class Brain {
     static Reply offline(String input) {
         String t = input.toLowerCase();
         java.util.List<String> words = java.util.List.of(t.split("\\W+"));
-        for (Resource r : Resource.values()) {
-            String n = r.name().toLowerCase();
-            if (words.contains(n) && (t.contains("cari") || t.contains("ambil") || t.contains("tebang")))
-                return new Reply("Siap bos, aku cari " + n + ".", "gather", n);
-        }
         if (words.contains("setor")) return new Reply("Siap.", "give", "");
         if (words.contains("tas")) return new Reply("Cek tas dulu.", "bag", "");
         if (t.contains("jaga")) return new Reply("Aku jagain.", "guard", "");
@@ -117,10 +112,25 @@ public class Brain {
             if (t.contains(s) && (t.contains("bangun") || t.contains("buat") || t.contains("bikin")))
                 return new Reply("Siap, aku bangun " + s + "!", "build", s);
         }
+        String[] parts = t.trim().split("\\s+", 2);
+        if (parts.length == 2) {
+            String verb = parts[0];
+            String count = parts[1].replaceAll("\\D+", "");
+            String name = parts[1].replaceAll("\\d+", "").trim().replace(' ', '_');
+            name = java.util.Map.ofEntries(java.util.Map.entry("kayu", "oak_log"), java.util.Map.entry("batu", "cobblestone"),
+                    java.util.Map.entry("pasir", "sand"), java.util.Map.entry("besi", "iron_ingot"),
+                    java.util.Map.entry("batubara", "coal"), java.util.Map.entry("sapi", "cow"),
+                    java.util.Map.entry("babi", "pig"), java.util.Map.entry("domba", "sheep"),
+                    java.util.Map.entry("ayam", "chicken"), java.util.Map.entry("laba", "spider")).getOrDefault(name, name);
+            if (java.util.List.of("serang", "buru", "bunuh").contains(verb))
+                return new Reply("Siap bos, aku serang " + name + ".", "attack", name);
+            if (java.util.List.of("cari", "ambil", "tambang", "tebang", "craft", "buat", "bikin", "lebur").contains(verb))
+                return new Reply("Siap bos.", "craft", name + " " + (count.isEmpty() ? "1" : count));
+        }
         if (t.contains("ikut")) return new Reply("Ayo, aku di belakangmu.", "follow", "");
         if (t.contains("tunggu") || t.contains("diam")) return new Reply("Aku tunggu di sini.", "stay", "");
         if (t.contains("sini")) return new Reply("Datang!", "come", "");
-        if (t.contains("stop") || t.contains("berhenti")) return new Reply("Oke, berhenti.", "stop", "");
+        if (words.contains("stop") || t.contains("berhenti")) return new Reply("Oke, berhenti.", "stop", "");
         if (t.contains("undo") || t.contains("bongkar")) return new Reply("Aku bongkar yang terakhir.", "undo", "");
         return new Reply("Otak AI-ku belum aktif, tapi aku paham: ikut, tunggu, sini, bangun rumah.", "none", "");
     }

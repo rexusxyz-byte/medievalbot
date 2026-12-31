@@ -5,42 +5,60 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.EnumMap;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 
-/** Satu bot milik satu pemain. Gerakannya diatur sendiri oleh mod. */
+/** Satu bot milik satu pemain. */
 public class Companion {
     private enum Mode { FOLLOW, STAY }
 
     private final Config config;
     private final Brain brain;
     private final Builder builder = new Builder();
+    private final Walker walker = new Walker();
     private final Random random = new Random();
     private final UUID owner;
+    private final Map<Item, Integer> bag = new HashMap<>();
+    private final Planner planner = new Planner(bag);
+    private final Set<BlockPos> unreachable = new HashSet<>();
+
     private Mob body;
     private Mode mode = Mode.FOLLOW;
-    private Vec3 wander;
     private int idleTicks;
     private boolean thinking;
-    private final Map<Resource, Integer> bag = new EnumMap<>(Resource.class); // dalam unit
-    private Map<Resource, Integer> paid = new EnumMap<>(Resource.class);
-    private boolean waitingBuild;   // bangunan menunggu bahan
-    private boolean paused;
-    private Resource gathering;
-    private int gatherGoal;         // jumlah unit yang harus ada di tas
-    private BlockPos ore;
-    private int workTicks;
     private boolean guarding;
+    private boolean paused;
+
+    private Item wanted;          // barang yang disuruh cari/buat
+    private int wantedCount;
+    private boolean building;     // bangunan menunggu bahan
+    private BlockPos buildSite;
+    private String hunting;       // mob yang disuruh serang
+    private Planner.Step step;
+    private BlockPos ore;
+    private LivingEntity prey;
+    private int workTicks;
 
     public Companion(Config config, UUID owner) {
         this.config = config;
@@ -48,11 +66,11 @@ public class Companion {
         this.brain = new Brain(config);
     }
 
-    private static ServerLevel levelOf(ServerPlayer player) { return (ServerLevel) player.level(); }
+    private ServerLevel level() { return (ServerLevel) body.level(); }
 
     public void spawn(ServerPlayer player) {
         remove();
-        ServerLevel level = levelOf(player);
+        ServerLevel level = (ServerLevel) player.level();
         body = (Mob) EntityType.VILLAGER.create(level, EntitySpawnReason.COMMAND);
         if (body == null) return;
         body.snapTo(player.getX() + 1, player.getY(), player.getZ() + 1, 0, 0);
@@ -67,7 +85,6 @@ public class Companion {
 
     public void remove() {
         stopWork();
-        builder.stop();
         if (body != null) body.discard();
         body = null;
     }
@@ -76,178 +93,276 @@ public class Companion {
         player.sendSystemMessage(Component.literal("<" + config.name + "> " + text));
     }
 
+    private void stopWork() {
+        builder.stop();
+        walker.reset();
+        unreachable.clear();
+        wanted = null;
+        building = false;
+        hunting = null;
+        step = null;
+        ore = null;
+        prey = null;
+        paused = false;
+        workTicks = 0;
+    }
+
     public void hear(MinecraftServer server, String input) {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null) return;
+        if (body.isRemoved()) {
+            say(player, "Aku ketinggalan jauh. Ketik /bot panggil.");
+            return;
+        }
         if (thinking) {
             say(player, "Sebentar, aku masih mikir.");
             return;
         }
         idleTicks = 0;
         thinking = true;
-        String situation = "waktu " + (levelOf(player).isBrightOutside() ? "siang" : "malam")
-                + ", cuaca " + (levelOf(player).isRaining() ? "hujan" : "cerah")
-                + ", nyawa pemain " + (int) player.getHealth() + "/20"
-                + ", kamu sedang " + (gathering != null ? "mencari bahan" : builder.busy() ? "membangun" : mode == Mode.FOLLOW ? "mengikuti" : "menunggu") + ".";
-        brain.think(input, situation).whenComplete((reply, error) -> server.execute(() -> {
-            thinking = false;
-            ServerPlayer now = server.getPlayerList().getPlayer(owner);
-            if (now == null || body == null || reply == null) return;
-            say(now, reply.say());
-            act(now, reply);
-        }));
+        String situation = "waktu " + (level().isBrightOutside() ? "siang" : "malam")
+                + ", cuaca " + (level().isRaining() ? "hujan" : "cerah")
+                + ", nyawa pemain " + (int) player.getHealth() + "/20, " + describeBag();
+        brain.think(input.replaceAll("(?i)" + java.util.regex.Pattern.quote(config.name), "").trim(), situation)
+                .whenComplete((reply, error) -> server.execute(() -> {
+                    thinking = false;
+                    ServerPlayer now = server.getPlayerList().getPlayer(owner);
+                    if (now == null || body == null || reply == null) return;
+                    say(now, reply.say());
+                    act(now, reply);
+                }));
     }
 
     private void act(ServerPlayer player, Brain.Reply reply) {
+        String[] target = reply.structure().trim().toLowerCase().split("\\s+");
         switch (reply.action()) {
-            case "gather" -> {
-                Resource r = Resource.byName(reply.structure());
-                if (r == null) say(player, "Aku bisa cari kayu, batu, atau pasir.");
-                else {
-                    builder.stop();
-                    stopWork();
-                    gathering = r;
-                    gatherGoal = bag.getOrDefault(r, 0) + 16 * r.unitsPerBlock;
-                }
-            }
-            case "give" -> give(player);
-            case "bag" -> say(player, describeBag());
+            case "follow" -> { stopWork(); mode = Mode.FOLLOW; }
+            case "come" -> { stopWork(); mode = Mode.FOLLOW; }
+            case "stay" -> { stopWork(); mode = Mode.STAY; }
+            case "stop" -> { stopWork(); guarding = false; mode = Mode.STAY; }
             case "guard" -> guarding = true;
-            case "resume" -> paused = false;
-            case "follow" -> mode = Mode.FOLLOW;
-            case "stay" -> mode = Mode.STAY;
-            case "come" -> { teleport(player); mode = Mode.FOLLOW; }
-            case "build" -> build(player, reply.structure());
-            case "stop" -> { builder.stop(); stopWork(); guarding = false; mode = Mode.STAY; }
-            case "undo" -> {
+            case "resume" -> { paused = false; unreachable.clear(); }
+            case "bag" -> say(player, describeBag());
+            case "give" -> give(player);
+            case "undo" -> { stopWork(); if (!builder.undo()) say(player, "Belum ada yang bisa dibongkar."); }
+            case "build" -> build(player, target[0]);
+            case "gather", "craft" -> {
+                Item item = Planner.byName(target[0]);
+                if (item == null || item == Items.AIR) {
+                    say(player, "Aku nggak kenal '" + target[0] + "'. Pakai nama Inggrisnya, misal iron_pickaxe.");
+                    return;
+                }
+                int count = 1;
+                if (target.length > 1) try { count = Integer.parseInt(target[1]); } catch (NumberFormatException ignored) { }
                 stopWork();
-                if (builder.undo()) {
-                    paid.forEach((r, n) -> bag.merge(r, n, Integer::sum));
-                    paid.clear();
-                } else say(player, "Belum ada yang bisa dibongkar.");
+                wanted = item;
+                wantedCount = bag.getOrDefault(item, 0) + Math.max(1, Math.min(count, 256));
             }
+            case "attack" -> { stopWork(); hunting = target[0]; }
             default -> { }
         }
     }
 
     public void build(ServerPlayer player, String type) {
-        BlockPos origin = player.blockPosition().relative(player.getDirection(), 5);
         if (!Builder.TYPES.contains(type)) {
             say(player, "Aku bisanya: " + String.join(", ", Builder.TYPES) + ".");
             return;
         }
         stopWork();
-        builder.start(type, levelOf(player), origin, player.getDirection());
-        waitingBuild = true;
-        StringBuilder need = new StringBuilder("Bahan untuk " + type + ":");
-        builder.cost().forEach((r, n) -> need.append(' ').append(r.name().toLowerCase())
-                .append(' ').append((n + r.unitsPerBlock - 1) / r.unitsPerBlock));
-        say(player, need + " blok. Aku cari dulu yang kurang.");
-    }
-
-    private void stopWork() {
-        gathering = null;
-        ore = null;
-        waitingBuild = false;
-        paused = false;
+        BlockPos origin = player.blockPosition().relative(player.getDirection(), 6);
+        builder.start(type, (ServerLevel) player.level(), origin, player.getDirection());
+        buildSite = player.blockPosition();
+        building = true;
+        say(player, "Siap. Aku kumpulin bahan dulu.");
     }
 
     private String describeBag() {
-        StringBuilder text = new StringBuilder("Isi tasku:");
-        for (Resource r : Resource.values())
-            text.append(' ').append(r.name().toLowerCase()).append('=')
-                    .append(bag.getOrDefault(r, 0) / r.unitsPerBlock);
+        StringBuilder text = new StringBuilder("isi tas:");
+        bag.forEach((item, n) -> { if (n > 0) text.append(' ').append(Planner.id(item)).append('=').append(n); });
         return text.toString();
     }
 
     private void give(ServerPlayer player) {
-        for (Resource r : Resource.values()) {
-            int blocks = bag.getOrDefault(r, 0) / r.unitsPerBlock;
-            bag.merge(r, -blocks * r.unitsPerBlock, Integer::sum);
-            while (blocks > 0) {
-                int count = Math.min(blocks, 64);
-                ItemStack stack = new ItemStack(r.item, count);
+        if (body.distanceTo(player) > 6) {
+            say(player, "Kejauhan bos, deketin aku dulu.");
+            return;
+        }
+        bag.forEach((item, n) -> {
+            int left = n;
+            while (left > 0) {
+                ItemStack stack = new ItemStack(item, Math.min(left, new ItemStack(item).getMaxStackSize()));
+                left -= stack.getCount();
                 if (!player.getInventory().add(stack)) player.drop(stack, false);
-                blocks -= count;
             }
-        }
-        say(player, "Nih, semua bahannya buat bos.");
+        });
+        bag.clear();
+        say(player, "Nih bos.");
     }
 
-    /** Cari, datangi, lalu ambil satu per satu. */
-    private void gather(ServerPlayer player) {
-        ServerLevel level = (ServerLevel) body.level();
-        if (bag.getOrDefault(gathering, 0) >= gatherGoal) {
-            say(player, "Bahan " + gathering.name().toLowerCase() + " sudah cukup.");
-            gathering = null;
-            ore = null;
-            return;
-        }
-        if (ore == null) {
-            ore = gathering.findNear(level, body.blockPosition());
+    private void pause(ServerPlayer player, String why) {
+        say(player, why + " Bilang 'lanjut' kalau sudah siap.");
+        paused = true;
+        step = null;
+        ore = null;
+    }
+
+    private void finished(ServerPlayer player) {
+        say(player, "Beres bos: " + Planner.id(wanted) + ".");
+        wanted = null;
+    }
+
+    /** Tentukan barang apa yang harus didapat sekarang. */
+    private void work(ServerPlayer player) {
+        if (step == null) {
+            Item item = wanted;
+            int count = wantedCount;
+            if (building) {
+                item = null;
+                Map<Resource, Integer> cost = builder.cost();
+                int logs = (cost.getOrDefault(Resource.KAYU, 0) + 3) / 4;
+                int stone = cost.getOrDefault(Resource.BATU, 0);
+                int sand = cost.getOrDefault(Resource.PASIR, 0);
+                if (planner.logs() < logs) {
+                    BlockPos tree = Resources.nearest(level(), body.blockPosition(), s -> s.is(BlockTags.LOGS), unreachable);
+                    if (tree == null) { pause(player, "Nggak ada pohon di sekitar."); return; }
+                    item = level().getBlockState(tree).getBlock().asItem();
+                    count = bag.getOrDefault(item, 0) + 1;
+                } else if (bag.getOrDefault(Items.COBBLESTONE, 0) < stone) {
+                    item = Items.COBBLESTONE;
+                    count = stone;
+                } else if (bag.getOrDefault(Items.SAND, 0) < sand) {
+                    item = Items.SAND;
+                    count = sand;
+                }
+                if (item == null) {
+                    if (walker.go(body, buildSite, 3) == Walker.Result.MOVING) return;
+                    pay(logs, stone, sand);
+                    building = false;
+                    say(player, "Bahan lengkap, mulai bangun!");
+                    return;
+                }
+            }
+            step = planner.next(level(), body.blockPosition(), item, count);
             workTicks = 0;
-            if (ore == null) {
-                say(player, "Nggak ada " + gathering.name().toLowerCase()
-                        + " di sekitar sini. Bawa aku ke tempat lain, lalu bilang 'lanjut'.");
-                paused = true;
-            }
-            return;
-        }
-        Vec3 target = Vec3.atCenterOf(ore);
-        workTicks++;
-        if (body.position().distanceTo(target) > 3.5) {
-            walk(target);
-            // kalau nyangkut, loncat langsung ke sana
-            if (workTicks > 100) body.snapTo(ore.getX() + 0.5, ore.getY() + 1, ore.getZ() + 0.5, body.getYRot(), 0);
-            return;
-        }
-        lookAt(target);
-        if (workTicks % 8 == 0) body.swing(InteractionHand.MAIN_HAND);
-        if (workTicks >= 30) {
-            if (!level.getBlockState(ore).isAir() && level.destroyBlock(ore, false))
-                bag.merge(gathering, gathering.unitsPerBlock, Integer::sum);
-            ore = null;
-        }
-    }
-
-    /** Pilih bahan yang masih kurang, atau mulai bangun kalau sudah lengkap. */
-    private void prepare(ServerPlayer player) {
-        Map<Resource, Integer> cost = builder.cost();
-        for (Map.Entry<Resource, Integer> e : cost.entrySet()) {
-            if (bag.getOrDefault(e.getKey(), 0) < e.getValue()) {
-                gathering = e.getKey();
-                gatherGoal = e.getValue();
+            if (step == null) {
+                if (!building) finished(player);
                 return;
             }
         }
-        cost.forEach((r, n) -> bag.merge(r, -n, Integer::sum));
-        paid = cost;
-        waitingBuild = false;
-        teleport(player);
-        say(player, "Bahan lengkap, mulai bangun!");
-    }
-
-    private void guard() {
-        if (level().getServer().getTickCount() % 20 != 0) return;
-        ServerLevel level = level();
-        for (Mob enemy : level.getEntitiesOfClass(Mob.class, body.getBoundingBox().inflate(8),
-                e -> e instanceof Enemy && e.isAlive())) {
-            lookAt(enemy.getEyePosition());
-            body.swing(InteractionHand.MAIN_HAND);
-            enemy.hurtServer(level, level.damageSources().mobAttack(body), 5.0f);
-            break;
+        switch (step.kind()) {
+            case FAIL -> pause(player, "Waduh, " + step.problem() + ".");
+            case CRAFT, SMELT -> {
+                int time = step.kind() == Planner.Kind.SMELT ? 200 : 30;
+                if (++workTicks % 8 == 0) body.swing(InteractionHand.MAIN_HAND);
+                if (workTicks >= time) {
+                    step.take().forEach((item, n) -> bag.merge(item, -n, Integer::sum));
+                    bag.merge(step.item(), step.count(), Integer::sum);
+                    step = null;
+                }
+            }
+            case MINE -> mine(player);
+            case HUNT -> {
+                if (fight(player, step.mob())) step = null;
+            }
         }
     }
 
-    private ServerLevel level() { return (ServerLevel) body.level(); }
+    private void pay(int logs, int stone, int sand) {
+        for (Item item : new HashSet<>(bag.keySet())) {
+            if (!Planner.isLog(item)) continue;
+            int used = Math.min(logs, bag.get(item));
+            bag.merge(item, -used, Integer::sum);
+            logs -= used;
+        }
+        bag.merge(Items.COBBLESTONE, -stone, Integer::sum);
+        bag.merge(Items.SAND, -sand, Integer::sum);
+    }
 
-    private void teleport(ServerPlayer player) {
-        if (body.level() != player.level()) {
-            Mode old = mode;
-            spawn(player);
-            mode = old;
-        } else {
-            body.snapTo(player.getX() + 1, player.getY(), player.getZ(), body.getYRot(), 0);
+    private void mine(ServerPlayer player) {
+        ServerLevel level = level();
+        if (ore == null) {
+            ore = Resources.nearest(level, body.blockPosition(), step.blocks(), unreachable);
+            workTicks = 0;
+            if (ore == null) {
+                pause(player, "Nggak nemu " + Planner.id(step.item()) + " di sekitar.");
+                return;
+            }
+        }
+        if (!step.blocks().test(level.getBlockState(ore))) {
+            ore = null;
+            step = null;
+            return;
+        }
+        if (body.getEyePosition().distanceTo(Vec3.atCenterOf(ore)) > 5) {
+            // jalan sampai terjangkau; kalau mentok, cari yang lain
+            if (walker.go(body, ore, 3) == Walker.Result.STUCK || ++workTicks > 600) {
+                unreachable.add(ore);
+                ore = null;
+            }
+            return;
+        }
+        walker.reset();
+        Walker.look(body, Vec3.atCenterOf(ore));
+        if (++workTicks % 8 == 0) body.swing(InteractionHand.MAIN_HAND);
+        if (workTicks % 40 != 0) return;
+        BlockState state = level.getBlockState(ore);
+        ItemStack tool = ItemStack.EMPTY;
+        for (Item item : bag.keySet())
+            if (bag.get(item) > 0 && new ItemStack(item).isCorrectToolForDrops(state)) tool = new ItemStack(item);
+        for (ItemStack drop : Block.getDrops(state, level, ore, level.getBlockEntity(ore), body, tool))
+            bag.merge(drop.getItem(), drop.getCount(), Integer::sum);
+        level.destroyBlock(ore, false);
+        ore = null;
+        step = null;
+    }
+
+    private boolean matches(Mob mob, String name) {
+        if (mob == body || !mob.isAlive() || mob.hasCustomName()) return false;
+        if (name.equals("monster")) return mob instanceof Enemy;
+        return EntityType.getKey(mob.getType()).getPath().equals(name);
+    }
+
+    /** Datangi dan pukul satu mob. true kalau satu sudah mati. */
+    private boolean fight(ServerPlayer player, String name) {
+        ServerLevel level = level();
+        if (prey == null || prey.isRemoved()) {
+            prey = null;
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, body.getBoundingBox().inflate(40), m -> matches(m, name)))
+                if (prey == null || mob.distanceTo(body) < prey.distanceTo(body)) prey = mob;
+            if (prey == null) {
+                pause(player, "Nggak ada " + name + " di sekitar.");
+                return false;
+            }
+        }
+        if (body.distanceTo(prey) > 2.8) {
+            if (walker.go(body, prey.blockPosition(), 2) == Walker.Result.STUCK) {
+                pause(player, "Aku nggak bisa nyampe ke " + name + ".");
+                prey = null;
+            }
+            return false;
+        }
+        walker.reset();
+        hit(level, prey);
+        if (prey.isAlive()) return false;
+        collect(level, prey.position());
+        prey = null;
+        return true;
+    }
+
+    private void hit(ServerLevel level, LivingEntity enemy) {
+        Walker.look(body, enemy.getEyePosition());
+        if (level.getServer().getTickCount() % 12 != 0) return;
+        float damage = 4;
+        for (Item item : bag.keySet())
+            if (bag.get(item) > 0 && Planner.id(item).endsWith("_sword")) damage = 8;
+        body.swing(InteractionHand.MAIN_HAND);
+        enemy.hurtServer(level, level.damageSources().mobAttack(body), damage);
+    }
+
+    private void collect(ServerLevel level, Vec3 where) {
+        for (ItemEntity drop : level.getEntitiesOfClass(ItemEntity.class, new AABB(where, where).inflate(2.5))) {
+            bag.merge(drop.getItem().getItem(), drop.getItem().getCount(), Integer::sum);
+            drop.discard();
         }
     }
 
@@ -255,24 +370,32 @@ public class Companion {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
 
-        if (guarding) guard();
-
-        if (gathering != null || waitingBuild) {
-            if (body.level() != player.level()) {
-                stopWork();
-                builder.stop();
-            } else if (!paused) {
-                if (gathering != null) gather(player);
-                else prepare(player);
-                return;
+        if (guarding) {
+            for (Mob enemy : level().getEntitiesOfClass(Mob.class, body.getBoundingBox().inflate(6),
+                    m -> m != body && m instanceof Enemy && m.isAlive())) {
+                hit(level(), enemy);
+                if (!enemy.isAlive()) collect(level(), enemy.position());
+                if (body.distanceTo(enemy) <= 3) return;
+                break;
             }
         }
 
-        if (builder.busy() && !waitingBuild) {
+        if (!paused && (wanted != null || building)) {
+            work(player);
+            return;
+        }
+        if (!paused && hunting != null) {
+            if (fight(player, hunting)) {
+                say(player, "Satu " + hunting + " tumbang.");
+                hunting = null;
+            }
+            return;
+        }
+        if (builder.busy() && !building) {
             if (server.getTickCount() % 2 == 0) {
                 BlockPos placed = builder.tick(2);
                 if (placed != null) {
-                    lookAt(Vec3.atCenterOf(placed));
+                    Walker.look(body, Vec3.atCenterOf(placed));
                     body.swing(InteractionHand.MAIN_HAND);
                 }
                 if (!builder.busy()) say(player, "Selesai! Gimana menurutmu?");
@@ -280,31 +403,14 @@ public class Companion {
             return;
         }
 
-        if (mode == Mode.FOLLOW) {
-            if (body.level() != player.level() || body.distanceTo(player) > 20) {
-                teleport(player);
-                return;
-            }
-            if (body.distanceTo(player) > 4) {
-                wander = null;
-                walk(player.position());
-            } else {
-                // sesekali jalan-jalan kecil biar tidak kaku
-                if (wander == null && random.nextInt(160) == 0)
-                    wander = player.position().add(random.nextInt(7) - 3, 0, random.nextInt(7) - 3);
-                if (wander != null) {
-                    walk(wander);
-                    if (random.nextInt(40) == 0 || body.position().distanceTo(wander) < 0.5) wander = null;
-                } else {
-                    lookAt(player.getEyePosition());
-                }
-            }
-        } else {
-            lookAt(player.getEyePosition());
+        if (mode == Mode.FOLLOW && body.level() == player.level() && body.distanceTo(player) > 4) {
+            walker.go(body, player.blockPosition(), 3);
+            return;
         }
+        Walker.look(body, player.getEyePosition());
 
         // pikiran sendiri: mulai ngobrol kalau lama sepi
-        if (config.initiativeMinutes > 0 && ++idleTicks >= config.initiativeMinutes * 1200) {
+        if (!paused && config.initiativeMinutes > 0 && ++idleTicks >= config.initiativeMinutes * 1200) {
             idleTicks = 0;
             if (config.hasAi()) {
                 hear(server, "(Pemain diam saja. Mulai obrolan atau usulkan sesuatu atas kemauanmu sendiri. action harus none.)");
@@ -312,38 +418,5 @@ public class Companion {
                 say(player, "Sepi juga ya. Mau aku bangunkan menara?");
             }
         }
-    }
-
-    private void lookAt(Vec3 target) {
-        double dx = target.x - body.getX(), dz = target.z - body.getZ();
-        double dy = target.y - body.getEyeY();
-        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
-        body.setYRot(yaw);
-        body.setYHeadRot(yaw);
-        body.setYBodyRot(yaw);
-        body.setXRot(pitch);
-    }
-
-    private void walk(Vec3 target) {
-        double dx = target.x - body.getX(), dz = target.z - body.getZ();
-        double distance = Math.sqrt(dx * dx + dz * dz);
-        if (distance < 0.3) return;
-        double x = body.getX() + dx / distance * 0.22;
-        double z = body.getZ() + dz / distance * 0.22;
-        ServerLevel level = (ServerLevel) body.level();
-        BlockPos base = BlockPos.containing(x, body.getY(), z);
-        for (int dy = 1; dy >= -3; dy--) {
-            BlockPos feet = base.above(dy);
-            if (solid(level, feet.below()) && !solid(level, feet) && !solid(level, feet.above())) {
-                lookAt(new Vec3(x + dx, body.getEyeY(), z + dz));
-                body.snapTo(x, feet.getY(), z, body.getYRot(), 0);
-                return;
-            }
-        }
-    }
-
-    private static boolean solid(ServerLevel level, BlockPos pos) {
-        return !level.getBlockState(pos).getCollisionShape(level, pos).isEmpty();
     }
 }

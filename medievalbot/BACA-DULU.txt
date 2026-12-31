@@ -27,15 +27,9 @@ D. MAIN
 /bot bangun rumah     rumah | menara | sumur | tembok | pasar
 /bot pergi            menghilangkan bot
 Di chat: "Arya ikut aku", "Arya tunggu", "Arya bikin menara", "Arya bongkar", "Arya apa kabar?"
-KERJA BABU
-"Arya cari kayu" / "cari batu" / "cari pasir"  (16 blok sekali suruh)
-"Arya tas"      lihat bahan di tasnya
-"Arya setor"    serahkan semua bahan ke kamu
-"Arya jaga aku" pukul monster di dekatnya
-"Arya lanjut"   teruskan kerja setelah kehabisan bahan di sekitar
-"Arya berhenti" hentikan semua kerjaan
-Sebelum membangun, bot mencari sendiri bahan yang kurang (radius 24 blok).
-Isi tas hilang kalau bot dipanggil ulang, diusir, atau game ditutup.
-Dia benar-benar menebang pohon dan menggali batu/pasir di sekitarnya.
+KERJA BABU (tulis nama bot di depan)
+cari kayu 10 | cari batu 20 | craft iron_pickaxe | craft torch 8 | buru sapi | serang zombie
+jaga aku | tas | setor (harus dekat) | lanjut | berhenti
+Barang pakai nama Inggris Minecraft. Dia jalan kaki dan menggali, tidak teleport.
 
 Hadap ke tanah datar yang kosong sebelum menyuruh membangun.
