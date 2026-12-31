@@ -59,6 +59,7 @@ public class Companion {
     private BlockPos bed;          // bagian kepala kasur
     private String homeKey;
     private boolean sleeping;
+    private BlockPos placedNear;   // kasur yang baru dipasang pemain
     private boolean stayUp;        // disuruh begadang sampai pagi
     private int age;
     private int petAge = -1000;
@@ -704,6 +705,28 @@ public class Companion {
                 + "\",model:\"slim\"}}");
     }
 
+    public void expectBed(BlockPos clicked) { placedNear = clicked; }
+
+    /** Dipanggil satu tick setelah pemain memasang kasur bernama. */
+    private void checkPlacedBed(ServerPlayer player) {
+        ServerLevel level = (ServerLevel) player.level();
+        Block color = switch (role) {
+            case MINING -> Blocks.YELLOW_BED;
+            case BAHAN -> Blocks.BROWN_BED;
+            case TANI -> Blocks.GREEN_BED;
+        };
+        BlockPos found = Resources.nearest(level, placedNear, s -> s.is(color), Set.of());
+        if (found != null && found.distSqr(placedNear) <= 9 && homeKey.contains("/" + level.dimension() + "/")) {
+            BlockState state = level.getBlockState(found);
+            bed = state.getValue(BedBlock.PART) == BedPart.HEAD ? found : found.relative(state.getValue(BedBlock.FACING));
+            Homes.set(homeKey, bed);
+            stayUp = false;
+            voice("ok");
+            say(player, "Kasur baru buatku? Makasih!");
+        }
+        placedNear = null;
+    }
+
     private void claimBed(ServerPlayer player) {
         ServerLevel level = (ServerLevel) player.level();
         BlockPos found = Resources.nearest(level, player.blockPosition(),
@@ -879,6 +902,7 @@ public class Companion {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
         walker.canDig = true;
+        if (placedNear != null) checkPlacedBed(player);
         if (bedtime()) return;
         if (role == Role.TANI) spoil(server, player);
         if (base != null && defend()) return;

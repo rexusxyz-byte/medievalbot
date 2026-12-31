@@ -5,15 +5,13 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.commands.Commands;
-import net.minecraft.core.component.DataComponents;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.Items;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -31,12 +29,6 @@ public class MedievalBot implements ModInitializer {
     private void dismiss(UUID owner) {
         List<Companion> team = teams.remove(owner);
         if (team != null) team.forEach(Companion::remove);
-    }
-
-    private static void giveBed(ServerPlayer player, Item item, String name) {
-        ItemStack bed = new ItemStack(item);
-        bed.set(DataComponents.CUSTOM_NAME, Component.literal(name));
-        if (!player.getInventory().add(bed)) player.drop(bed, false);
     }
 
     @Override
@@ -65,13 +57,6 @@ public class MedievalBot implements ModInitializer {
                             dismiss(ctx.getSource().getPlayerOrException().getUUID());
                             return 1;
                         }))
-                        .then(Commands.literal("kasur").executes(ctx -> {
-                            ServerPlayer player = ctx.getSource().getPlayerOrException();
-                            giveBed(player, Items.YELLOW_BED, "Kasur Yuki");
-                            giveBed(player, Items.BROWN_BED, "Kasur Hana");
-                            giveBed(player, Items.GREEN_BED, "Kasur Sora");
-                            return 1;
-                        }))
                         .then(Commands.literal("bangun")
                                 .then(Commands.argument("jenis", StringArgumentType.word()).executes(ctx -> {
                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
@@ -95,6 +80,17 @@ public class MedievalBot implements ModInitializer {
                 String order = text.replaceAll("(?i)\\bkalian\\b", "").trim();
                 server.execute(() -> bot.hear(server, order));
             }
+        });
+
+        // memasang "Kasur <nama>" hasil craft = bot itu otomatis memakainya
+        UseBlockCallback.EVENT.register((player, world, hand, hit) -> {
+            List<Companion> team = teams.get(player.getUUID());
+            if (world.isClientSide() || team == null) return InteractionResult.PASS;
+            String held = player.getItemInHand(hand).getHoverName().getString();
+            for (Role role : Role.values())
+                if (held.equals("Kasur " + role.displayName))
+                    team.get(role.ordinal()).expectBed(hit.getBlockPos());
+            return InteractionResult.PASS;
         });
 
         // klik kanan dengan tangan kosong = elus

@@ -1,5 +1,8 @@
-KASUR: /bot kasur memberi 3 kasur. Pasang di rumah masing-masing, berdiri di dekatnya,
-lalu ketik "Yuki ini kasurmu" (begitu juga Hana dan Sora). Malam hari mereka pulang dan tidur.
+KASUR (craft di crafting table, bentuk bebas):
+  Kasur Yuki = kasur apa saja + iron ingot
+  Kasur Hana = kasur apa saja + leather
+  Kasur Sora = kasur apa saja + wheat
+Panggil bot dulu, lalu pasang kasurnya di rumah mereka. Malam hari mereka tidur di situ.
 
 TIGA BOT: Yuki (mining), Hana (cari bahan), Sora (bertani). /bot panggil memunculkan ketiganya.
 Sebut namanya di chat, atau "kalian" untuk semua. Contoh: "Yuki cari besi", "Hana cari kayu 10",
