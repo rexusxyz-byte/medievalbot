@@ -21,7 +21,9 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -54,6 +56,10 @@ public class Companion {
     private final List<Entity> hat = new ArrayList<>();
     private BlockPos ranch;
     private String shownMood = "";
+    private BlockPos bed;          // bagian kepala kasur
+    private String homeKey;
+    private boolean sleeping;
+    private boolean stayUp;        // disuruh begadang sampai pagi
     private int age;
     private int petAge = -1000;
     private Vec3 lastPos = Vec3.ZERO;
@@ -108,6 +114,9 @@ public class Companion {
         server.getCommands().performPrefixedCommand(
                 server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
         body = (LivingEntity) level.getEntity(id);
+        homeKey = level.getServer().getWorldData().getLevelName() + "/" + level.dimension() + "/" + owner + "/" + role;
+        bed = Homes.get(homeKey);
+        sleeping = false;
         if (body != null) {
             wearHat(level);
             shownMood = "";
@@ -192,11 +201,18 @@ public class Companion {
     private void act(ServerPlayer player, Brain.Reply reply) {
         String[] target = reply.structure().trim().toLowerCase().split("\\s+");
         if (!reply.action().equals("none")) voice("ok");
+        if (sleeping && !reply.action().equals("none") && !reply.action().equals("sleep")) wake();
+        if (!reply.action().equals("none") && !reply.action().equals("sleep") && !reply.action().equals("bed")) stayUp = true;
         switch (reply.action()) {
             case "follow" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
             case "come" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
             case "stay" -> { stopWork(); base = null; mode = Mode.STAY; }
             case "stop" -> { stopWork(); base = null; guarding = false; mode = Mode.STAY; }
+            case "bed" -> claimBed(player);
+            case "sleep" -> {
+                stayUp = false;
+                if (bed == null) say(player, "Aku belum punya kasur. Dekatkan aku ke kasur, lalu bilang 'ini kasurmu'.");
+            }
             case "guard" -> {
                 guarding = true;
                 if (target[0].equals("base")) {
@@ -688,6 +704,79 @@ public class Companion {
                 + "\",model:\"slim\"}}");
     }
 
+    private void claimBed(ServerPlayer player) {
+        ServerLevel level = (ServerLevel) player.level();
+        BlockPos found = Resources.nearest(level, player.blockPosition(),
+                s -> s.getBlock() instanceof BedBlock, Set.of());
+        if (found == null || found.distSqr(player.blockPosition()) > 36) {
+            say(player, "Berdiri dekat kasurnya dulu, ya.");
+            return;
+        }
+        BlockState state = level.getBlockState(found);
+        bed = state.getValue(BedBlock.PART) == BedPart.HEAD ? found : found.relative(state.getValue(BedBlock.FACING));
+        Homes.set(homeKey, bed);
+        stayUp = false;
+        say(player, "Ini kasurku? Makasih, nanti malam aku tidur di sini.");
+    }
+
+    /** true = sedang tidur atau sedang jalan pulang ke kasur. */
+    private boolean bedtime() {
+        ServerLevel level = level();
+        long time = level.getDayTime() % 24000;
+        boolean night = time > 12500 && time < 23500;
+        if (!night) stayUp = false;
+        boolean wants = night && !stayUp && base == null && bed != null && homeKey.contains("/" + level.dimension() + "/");
+        if (wants && level.isLoaded(bed) && !(level.getBlockState(bed).getBlock() instanceof BedBlock)) wants = false;
+        if (!wants) {
+            if (sleeping) wake();
+            return false;
+        }
+        if (sleeping) return true;
+        if (body.blockPosition().distSqr(bed) > 8) {
+            walker.canDig = false;
+            walker.go(body, bed, 2);
+            return true;
+        }
+        sleep(level);
+        return true;
+    }
+
+    private void sleep(ServerLevel level) {
+        sleeping = true;
+        walker.reset();
+        Direction facing = level.getBlockState(bed).getValue(BedBlock.FACING);
+        float yaw = switch (facing) {
+            case SOUTH -> 90;
+            case WEST -> 0;
+            case NORTH -> 270;
+            default -> 180;
+        };
+        hat.forEach(Entity::discard); // topi dilepas saat tidur
+        hat.clear();
+        body.snapTo(bed.getX() + 0.5 - facing.getStepX() * 1.5, bed.getY() + 0.69,
+                bed.getZ() + 0.5 - facing.getStepZ() * 1.5, yaw, 0);
+        body.setYBodyRot(yaw);
+        body.setYHeadRot(yaw);
+        run("data merge entity " + body.getUUID() + " {pose:\"sleeping\"}");
+    }
+
+    private void wake() {
+        sleeping = false;
+        run("data merge entity " + body.getUUID() + " {pose:\"standing\"}");
+        if (bed != null) { // berdiri di samping kasur
+            ServerLevel level = level();
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                BlockPos spot = bed.relative(d);
+                if (level.getBlockState(spot).getCollisionShape(level, spot).isEmpty()
+                        && level.getBlockState(spot.above()).getCollisionShape(level, spot.above()).isEmpty()) {
+                    body.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, body.getYRot(), 0);
+                    break;
+                }
+            }
+        }
+        wearHat(level());
+    }
+
     public boolean is(Entity entity) { return body != null && body == entity; }
 
     /** Dielus: senyum, muncul hati, bersuara. */
@@ -731,6 +820,10 @@ public class Companion {
         boolean walking = body.position().distanceToSqr(lastPos) > 0.0004;
         lastPos = body.position();
         // ekspresi: senyum setelah dielus, sesekali berkedip
+        if (sleeping) {
+            face("_blink");
+            return;
+        }
         face(age - petAge < 60 ? "_happy" : age % 70 < 3 ? "_blink" : "");
         double yaw = Math.toRadians(body.getYHeadRot());
         double rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
@@ -786,6 +879,7 @@ public class Companion {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
         walker.canDig = true;
+        if (bedtime()) return;
         if (role == Role.TANI) spoil(server, player);
         if (base != null && defend()) return;
         walker.canDig = true;

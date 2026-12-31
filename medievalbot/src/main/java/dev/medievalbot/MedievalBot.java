@@ -10,6 +10,10 @@ import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.commands.Commands;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
@@ -27,6 +31,12 @@ public class MedievalBot implements ModInitializer {
     private void dismiss(UUID owner) {
         List<Companion> team = teams.remove(owner);
         if (team != null) team.forEach(Companion::remove);
+    }
+
+    private static void giveBed(ServerPlayer player, Item item, String name) {
+        ItemStack bed = new ItemStack(item);
+        bed.set(DataComponents.CUSTOM_NAME, Component.literal(name));
+        if (!player.getInventory().add(bed)) player.drop(bed, false);
     }
 
     @Override
@@ -53,6 +63,13 @@ public class MedievalBot implements ModInitializer {
                         }))
                         .then(Commands.literal("pergi").executes(ctx -> {
                             dismiss(ctx.getSource().getPlayerOrException().getUUID());
+                            return 1;
+                        }))
+                        .then(Commands.literal("kasur").executes(ctx -> {
+                            ServerPlayer player = ctx.getSource().getPlayerOrException();
+                            giveBed(player, Items.YELLOW_BED, "Kasur Yuki");
+                            giveBed(player, Items.BROWN_BED, "Kasur Hana");
+                            giveBed(player, Items.GREEN_BED, "Kasur Sora");
                             return 1;
                         }))
                         .then(Commands.literal("bangun")

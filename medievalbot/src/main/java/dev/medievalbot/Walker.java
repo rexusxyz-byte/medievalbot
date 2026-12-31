@@ -8,6 +8,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -43,7 +44,20 @@ public class Walker {
                 || s.is(Blocks.SAND) || s.is(Blocks.GRAVEL) || s.is(Blocks.SANDSTONE) || s.is(Blocks.SNOW);
     }
 
+    private BlockPos openedDoor;
+
+    private static boolean door(BlockState s) {
+        return s.is(BlockTags.WOODEN_DOORS);
+    }
+
+    private static void swingDoor(ServerLevel level, BlockPos pos, boolean open) {
+        BlockState s = level.getBlockState(pos);
+        if (door(s) && s.getValue(DoorBlock.OPEN) != open)
+            ((DoorBlock) s.getBlock()).setOpen(null, level, s, pos, open);
+    }
+
     private static boolean open(ServerLevel level, BlockPos pos) {
+        if (door(level.getBlockState(pos))) return true; // pintu kayu bisa dibuka
         return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                 && !level.getFluidState(pos).is(FluidTags.LAVA);
     }
@@ -115,6 +129,16 @@ public class Walker {
             if (path.isEmpty()) return Result.STUCK;
         }
         BlockPos next = path.get(index);
+
+        // buka pintu di depan, tutup lagi setelah lewat
+        if (openedDoor != null && openedDoor.distSqr(body.blockPosition()) > 3) {
+            swingDoor(level, openedDoor, false);
+            openedDoor = null;
+        }
+        if (door(level.getBlockState(next))) {
+            swingDoor(level, next, true);
+            openedDoor = next;
+        }
 
         // gali dulu kalau ada yang menghalangi
         for (BlockPos p : new BlockPos[]{

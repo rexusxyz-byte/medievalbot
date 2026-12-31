@@ -1,3 +1,6 @@
+KASUR: /bot kasur memberi 3 kasur. Pasang di rumah masing-masing, berdiri di dekatnya,
+lalu ketik "Yuki ini kasurmu" (begitu juga Hana dan Sora). Malam hari mereka pulang dan tidur.
+
 TIGA BOT: Yuki (mining), Hana (cari bahan), Sora (bertani). /bot panggil memunculkan ketiganya.
 Sebut namanya di chat, atau "kalian" untuk semua. Contoh: "Yuki cari besi", "Hana cari kayu 10",
 "Sora bertani", "Hana urus ternak", "Yuki pukul aku", "kalian jaga base".

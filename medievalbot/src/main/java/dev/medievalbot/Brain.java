@@ -45,10 +45,11 @@ public class Brain {
 
         String system = "Namamu " + role.displayName + ", karakter di Minecraft. " + role.persona()
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
-                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|ranch|hit|resume|stop|undo\","
+                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|ranch|hit|bed|sleep|resume|stop|undo\","
                 + "\"structure\":\"rumah|menara|sumur|tembok|pasar (build), atau id item Minecraft + jumlah seperti \\\"iron_pickaxe 1\\\" (gather/craft), atau id mob seperti \\\"cow\\\" (attack)\"}. "
                 + "Untuk guard base isi structure dengan base. Untuk bertani pakai farm. "
                 + "Action ranch untuk urus ternak; hit untuk memukul pemain (structure = nama pemain atau aku). "
+                + "Action bed saat pemain memberi atau menunjukkan kasurmu; sleep saat disuruh tidur. "
                 + "Kamu pembantu setia pemain: kalau disuruh, langsung kerjakan. "
                 + "Pakai action selain none hanya kalau pemain memang menyuruh.";
 
@@ -110,6 +111,8 @@ public class Brain {
     /** Tanpa AI: kenali perintah dari kata kunci. */
     static Reply offline(String input) {
         String t = input.toLowerCase();
+        if (t.contains("kasur")) return new Reply("Oke.", "bed", "");
+        if (t.contains("tidur")) return new Reply("Hoaam, oke.", "sleep", "");
         java.util.List<String> words = java.util.List.of(t.split("\\W+"));
         if (words.contains("setor")) return new Reply("Siap.", "give", "");
         if (words.contains("tas")) return new Reply("Cek tas dulu.", "bag", "");
