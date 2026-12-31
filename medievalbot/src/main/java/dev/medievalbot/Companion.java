@@ -116,6 +116,18 @@ public class Companion {
         body = null;
     }
 
+    /** Putar suara dari posisi bot: halo, ok, done, no, fight. */
+    public void voice(String key) {
+        if (body == null || body.isRemoved()) return;
+        ServerLevel level = level();
+        MinecraftServer server = level.getServer();
+        String command = String.format(java.util.Locale.ROOT,
+                "playsound medievalbot:%s.%s neutral @a %.2f %.2f %.2f 1 1",
+                role.skin, key, body.getX(), body.getY(), body.getZ());
+        server.getCommands().performPrefixedCommand(
+                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
+    }
+
     public void say(ServerPlayer player, String text) {
         player.sendSystemMessage(Component.literal("<" + role.displayName + "> "
                 + (config.hasAi() ? "" : role.opener) + text));
@@ -166,6 +178,7 @@ public class Companion {
 
     private void act(ServerPlayer player, Brain.Reply reply) {
         String[] target = reply.structure().trim().toLowerCase().split("\\s+");
+        if (!reply.action().equals("none")) voice("ok");
         switch (reply.action()) {
             case "follow" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
             case "come" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
@@ -270,6 +283,7 @@ public class Companion {
     }
 
     private void pause(ServerPlayer player, String why) {
+        voice("no");
         say(player, why + " Bilang 'lanjut' kalau sudah siap.");
         paused = true;
         step = null;
@@ -277,6 +291,7 @@ public class Companion {
     }
 
     private void finished(ServerPlayer player) {
+        voice("done");
         say(player, "Sudah beres: " + Planner.id(wanted) + ".");
         wanted = null;
     }
@@ -546,6 +561,7 @@ public class Companion {
                 pause(player, "Nggak ada " + name + " di sekitar.");
                 return false;
             }
+            voice("fight");
         }
         if (body.distanceTo(prey) > 2.8) {
             if (walker.go(body, prey.blockPosition(), 2) == Walker.Result.STUCK) {
@@ -710,7 +726,10 @@ public class Companion {
                     Walker.look(body, Vec3.atCenterOf(placed));
                     body.swing(InteractionHand.MAIN_HAND);
                 }
-                if (!builder.busy()) say(player, "Selesai! Gimana menurutmu?");
+                if (!builder.busy()) {
+                    voice("done");
+                    say(player, "Selesai! Gimana menurutmu?");
+                }
             }
             return;
         }

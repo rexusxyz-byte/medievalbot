@@ -1,0 +1,77 @@
+{
+ "yuki.halo": {
+  "sounds": [
+   "medievalbot:voice/yuki_halo"
+  ]
+ },
+ "yuki.ok": {
+  "sounds": [
+   "medievalbot:voice/yuki_ok"
+  ]
+ },
+ "yuki.done": {
+  "sounds": [
+   "medievalbot:voice/yuki_done"
+  ]
+ },
+ "yuki.no": {
+  "sounds": [
+   "medievalbot:voice/yuki_no"
+  ]
+ },
+ "yuki.fight": {
+  "sounds": [
+   "medievalbot:voice/yuki_fight"
+  ]
+ },
+ "hana.halo": {
+  "sounds": [
+   "medievalbot:voice/hana_halo"
+  ]
+ },
+ "hana.ok": {
+  "sounds": [
+   "medievalbot:voice/hana_ok"
+  ]
+ },
+ "hana.done": {
+  "sounds": [
+   "medievalbot:voice/hana_done"
+  ]
+ },
+ "hana.no": {
+  "sounds": [
+   "medievalbot:voice/hana_no"
+  ]
+ },
+ "hana.fight": {
+  "sounds": [
+   "medievalbot:voice/hana_fight"
+  ]
+ },
+ "sora.halo": {
+  "sounds": [
+   "medievalbot:voice/sora_halo"
+  ]
+ },
+ "sora.ok": {
+  "sounds": [
+   "medievalbot:voice/sora_ok"
+  ]
+ },
+ "sora.done": {
+  "sounds": [
+   "medievalbot:voice/sora_done"
+  ]
+ },
+ "sora.no": {
+  "sounds": [
+   "medievalbot:voice/sora_no"
+  ]
+ },
+ "sora.fight": {
+  "sounds": [
+   "medievalbot:voice/sora_fight"
+  ]
+ }
+}

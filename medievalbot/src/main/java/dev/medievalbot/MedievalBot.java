@@ -42,6 +42,7 @@ public class MedievalBot implements ModInitializer {
                                 Companion bot = new Companion(config, player.getUUID(), role, bag);
                                 team.add(bot);
                                 bot.spawn(player);
+                                if (role == Role.MINING) bot.voice("halo");
                                 bot.say(player, "Halo, aku " + role.displayName + ", " + role.job + " kamu.");
                             }
                             teams.put(player.getUUID(), team);

@@ -1,0 +1,1 @@
+Voices synthesized with Open JTalk using the HTS voice "Mei" (MMDAgent project, Nagoya Institute of Technology), CC BY 3.0. Pitch and speed modified.
