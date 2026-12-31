@@ -44,6 +44,10 @@ import java.util.UUID;
 public class Companion {
     private enum Mode { FOLLOW, STAY }
 
+    private static final double NECK = 1.41; // tinggi poros kepala
+    private static final Map<Companion, BlockPos> claims = new HashMap<>(); // blok yang sedang digarap
+    private boolean together;     // perintah untuk "kalian": semua ikut membantu
+
     private final Config config;
     private final Role role;
     private int fedTick = -6000;
@@ -167,6 +171,7 @@ public class Companion {
         builder.stop();
         walker.reset();
         unreachable.clear();
+        claims.remove(this);
         wanted = null;
         building = false;
         hunting = null;
@@ -182,7 +187,7 @@ public class Companion {
         ranch = null;
     }
 
-    public void hear(MinecraftServer server, String input) {
+    public void hear(MinecraftServer server, String input, boolean forAll) {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null) return;
         if (body.isRemoved()) {
@@ -204,6 +209,7 @@ public class Companion {
                     ServerPlayer now = server.getPlayerList().getPlayer(owner);
                     if (now == null || body == null || reply == null) return;
                     say(now, reply.say());
+                    together = forAll;
                     act(now, reply);
                 }));
     }
@@ -264,6 +270,11 @@ public class Companion {
             case "undo" -> { stopWork(); if (!builder.undo()) say(player, "Belum ada yang bisa dibongkar."); }
             case "build" -> build(player, target[0]);
             case "gather", "craft" -> {
+                if (target[0].equals("kayu") || target[0].equals("log")) { // jenis pohon yang ada di dekat sini
+                    BlockPos tree = Resources.nearest(level(), body.blockPosition(), s -> s.is(BlockTags.LOGS), Set.of());
+                    target[0] = tree == null ? "oak_log"
+                            : Planner.id(level().getBlockState(tree).getBlock().asItem());
+                }
                 Item item = Planner.byName(target[0]);
                 if (item == null || item == Items.AIR) {
                     say(player, "Aku nggak kenal '" + target[0] + "'. Pakai nama Inggrisnya, misal iron_pickaxe.");
@@ -273,7 +284,7 @@ public class Companion {
                 if (target.length > 1) try { count = Integer.parseInt(target[1]); } catch (NumberFormatException ignored) { }
                 stopWork();
                 Role expert = Role.forItem(Planner.id(item));
-                if (expert != null && expert != role) {
+                if (!together && expert != null && expert != role) {
                     say(player, "Itu tugasnya " + expert.displayName + ". Panggil dia ya.");
                     return;
                 }
@@ -550,7 +561,9 @@ public class Companion {
     private void mine(ServerPlayer player) {
         ServerLevel level = level();
         if (ore == null) {
-            ore = Resources.nearest(level, body.blockPosition(), step.blocks(), unreachable);
+            Set<BlockPos> skip = new HashSet<>(unreachable);
+            claims.forEach((bot, pos) -> { if (bot != this) skip.add(pos); });
+            ore = Resources.nearest(level, body.blockPosition(), step.blocks(), skip);
             while (ore != null && level.getBlockState(ore).is(BlockTags.LOGS)
                     && step.blocks().test(level.getBlockState(ore.below()))) ore = ore.below();
             workTicks = 0;
@@ -573,6 +586,7 @@ public class Companion {
             breaking = 0;
             return;
         }
+        claims.put(this, ore);
         walker.reset();
         Walker.look(body, Vec3.atCenterOf(ore));
         BlockState state = level.getBlockState(ore);
@@ -873,8 +887,8 @@ public class Companion {
                     "summon minecraft:block_display %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],block_state:{Name:\"minecraft:%s\"},"
                             + "Tags:[\"" + tag(owner, role) + "\"],teleport_duration:2,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
                             + "translation:[%.3ff,%.3ff,%.3ff],scale:[%.3ff,%.3ff,%.3ff]}}",
-                    body.getX(), body.getY() + 1.85, body.getZ(), (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo,
-                    part[0], (double) part[1] - w / 2, (double) part[2], (double) part[3] - d / 2, w, h, d);
+                    body.getX(), body.getY() + NECK, body.getZ(), (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo,
+                    part[0], (double) part[1] - w / 2, 1.85 - NECK + (double) part[2], (double) part[3] - d / 2, w, h, d);
             server.getCommands().performPrefixedCommand(
                     server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
             Entity piece = level.getEntity(id);
@@ -911,8 +925,8 @@ public class Companion {
         Object[][] parts = hatParts();
         for (int i = 0; i < hat.size() && i < parts.length; i++) {
             double sway = (double) parts[i][7];
-            hat.get(i).snapTo(body.getX() + (rightX * side - frontX * back) * sway, body.getY() + 1.85,
-                    body.getZ() + (rightZ * side - frontZ * back) * sway, body.getYHeadRot(), 0);
+            hat.get(i).snapTo(body.getX() + (rightX * side - frontX * back) * sway, body.getY() + NECK,
+                    body.getZ() + (rightZ * side - frontZ * back) * sway, body.getYHeadRot(), body.getXRot());
         }
     }
 
@@ -1029,7 +1043,7 @@ public class Companion {
         if (!paused && config.initiativeMinutes > 0 && ++idleTicks >= config.initiativeMinutes * 1200) {
             idleTicks = 0;
             if (config.hasAi()) {
-                hear(server, "(Pemain diam saja. Mulai obrolan atau usulkan sesuatu atas kemauanmu sendiri. action harus none.)");
+                hear(server, "(Pemain diam saja. Mulai obrolan atau usulkan sesuatu atas kemauanmu sendiri. action harus none.)", false);
             } else {
                 say(player, "Kamu nggak capek? Mau dibantu apa?");
             }

@@ -108,11 +108,12 @@ public class MedievalBot implements ModInitializer {
             String lower = text.toLowerCase();
             MinecraftServer server = ((net.minecraft.server.level.ServerLevel) sender.level()).getServer();
             for (Role role : Role.values()) {
-                if (!lower.contains("kalian") && !lower.matches("(?s).*\\b" + role.skin + "\\b.*")) continue;
+                if (!lower.contains("kalian") && !lower.contains("bareng") && !lower.matches("(?s).*\\b" + role.skin + "\\b.*")) continue;
                 Companion bot = team.get(role);
                 if (bot == null) continue;
                 String order = text.replaceAll("(?i)\\bkalian\\b", "").trim();
-                server.execute(() -> bot.hear(server, order));
+                boolean forAll = lower.contains("kalian") || lower.contains("bareng");
+                server.execute(() -> bot.hear(server, order, forAll));
             }
         });
 

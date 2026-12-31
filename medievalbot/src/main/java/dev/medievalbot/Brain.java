@@ -50,6 +50,7 @@ public class Brain {
                 + "Untuk guard base isi structure dengan base. Untuk bertani pakai farm. "
                 + "Action ranch untuk urus ternak; hit untuk memukul pemain (structure = nama pemain atau aku). "
                 + "Action bed saat pemain memberi atau menunjukkan kasurmu; sleep saat disuruh tidur. "
+                + "Satu stack = 64. Untuk kayu tanpa jenis, pakai id kayu. "
                 + "Kamu pembantu setia pemain: kalau disuruh, langsung kerjakan. "
                 + "Pakai action selain none hanya kalau pemain memang menyuruh.";
 
@@ -128,9 +129,12 @@ public class Brain {
         String[] parts = t.trim().split("\\s+", 2);
         if (parts.length == 2) {
             String verb = parts[0];
-            String count = parts[1].replaceAll("\\D+", "");
-            String name = parts[1].replaceAll("\\d+", "").trim().replace(' ', '_');
-            name = java.util.Map.ofEntries(java.util.Map.entry("kayu", "oak_log"), java.util.Map.entry("batu", "cobblestone"),
+            String rest = parts[1].replaceAll("\\b(bareng|dong|ya|sampai|sampe|sebanyak)\\b", "");
+            boolean stack = rest.matches(".*\\bstac?k\\b.*");
+            String count = rest.replaceAll("\\D+", "");
+            if (stack) count = String.valueOf(64 * (count.isEmpty() ? 1 : Integer.parseInt(count)));
+            String name = rest.replaceAll("\\b(satu|stac?k)\\b|\\d+", "").trim().replaceAll("\\s+", "_");
+            name = java.util.Map.ofEntries(java.util.Map.entry("batu", "cobblestone"),
                     java.util.Map.entry("pasir", "sand"), java.util.Map.entry("besi", "iron_ingot"),
                     java.util.Map.entry("batubara", "coal"), java.util.Map.entry("sapi", "cow"),
                     java.util.Map.entry("babi", "pig"), java.util.Map.entry("domba", "sheep"),
