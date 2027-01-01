@@ -137,17 +137,18 @@ public class MedievalBot implements ModInitializer {
             return InteractionResult.PASS;
         });
 
-        // klik kanan dengan tangan kosong = elus
+        // klik kanan: tangan kosong = elus, armor/tameng = dipakaikan
         UseEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
-            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND || !(player instanceof ServerPlayer serverPlayer)
-                    || !player.getMainHandItem().isEmpty()) return InteractionResult.PASS;
             Map<Role, Companion> team = teams.get(player.getUUID());
-            if (team != null)
-                for (Companion bot : team.values())
-                    if (bot.is(entity)) {
-                        bot.pet(serverPlayer);
-                        return InteractionResult.SUCCESS;
-                    }
+            if (world.isClientSide() || hand != InteractionHand.MAIN_HAND || team == null
+                    || !(player instanceof ServerPlayer serverPlayer)) return InteractionResult.PASS;
+            for (Companion bot : team.values()) {
+                if (!bot.is(entity)) continue;
+                ItemStack held = player.getMainHandItem();
+                if (held.isEmpty()) bot.pet(serverPlayer);
+                else if (!bot.equipGear(serverPlayer, held)) return InteractionResult.PASS;
+                return InteractionResult.SUCCESS;
+            }
             return InteractionResult.PASS;
         });
 

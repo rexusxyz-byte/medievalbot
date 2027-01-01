@@ -8,6 +8,7 @@ Sebut "Mei" di chat. Kata kerjanya boleh di mana saja:
 Pukul atau ejek dia = dia kesel dan membalas pelan.
 Tiap 2-4 menit dia ngomong sendiri; kalau diajak cari bahan, jawab "Mei ayo".
 Klik kanan dengan tangan kosong = elus.
+Klik kanan sambil pegang armor/tameng = dipakaikan. "Mei lepas armor" = dikembalikan.
 
 A. BUILD JADI .jar (gratis, lewat GitHub)
 1. Buat akun github.com, buat repository baru.

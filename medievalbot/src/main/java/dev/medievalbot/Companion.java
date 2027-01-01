@@ -17,7 +17,9 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.LivingEntity;
@@ -68,6 +70,7 @@ public class Companion {
     private String shownMood = "";
     private String heldTool = "";
     private boolean fishing;
+    private String gearKey;
     private Vec3 glideTo;          // tujuan gerakan halus (naik/turun kasur)
     private int glideTicks;
     private BlockPos water;
@@ -150,7 +153,9 @@ public class Companion {
         homeKey = level.getServer().getWorldData().getLevelName() + "/" + level.dimension() + "/" + owner + "/" + role;
         bed = Homes.get(homeKey);
         sleeping = false;
+        gearKey = level.getServer().getWorldData().getLevelName() + "/" + owner + "/" + role;
         if (body != null) {
+            Gear.load(gearKey, level, body);
             wearHat(level);
             shownMood = "";
             heldTool = "";
@@ -267,6 +272,7 @@ public class Companion {
             case "stay" -> { stopWork(); base = null; mode = Mode.STAY; }
             case "stop" -> { stopWork(); crouchOrder = false; runOrder = false; base = null; guarding = false; mode = Mode.STAY; }
             case "bed" -> claimBed(player);
+            case "unequip" -> returnGear(player);
             case "fish" -> { stopWork(); base = null; fishing = true; }
             case "crouch" -> crouchOrder = true;
             case "stand" -> crouchOrder = false;
@@ -820,6 +826,41 @@ public class Companion {
         placedNear = null;
     }
 
+    /** Klik kanan sambil pegang armor atau tameng. false = bukan barang yang bisa dipakai. */
+    public boolean equipGear(ServerPlayer player, ItemStack held) {
+        var equippable = held.get(DataComponents.EQUIPPABLE);
+        EquipmentSlot slot = held.is(Items.SHIELD) ? EquipmentSlot.OFFHAND
+                : equippable == null ? null : equippable.slot();
+        if (slot == null || !Gear.SLOTS.contains(slot)) return false;
+        ItemStack old = body.getItemBySlot(slot).copy();
+        body.setItemSlot(slot, held.split(1));
+        if (!old.isEmpty() && !player.getInventory().add(old)) player.drop(old, false);
+        if (slot == EquipmentSlot.HEAD) {
+            hat.forEach(Entity::discard);
+            hat.clear();
+        }
+        Gear.save(gearKey, level(), body);
+        face("_happy");
+        petAge = age;
+        voice("ok");
+        say(player, "Buat aku? Makasih, sayang!");
+        return true;
+    }
+
+    private void returnGear(ServerPlayer player) {
+        boolean any = false;
+        for (EquipmentSlot slot : Gear.SLOTS) {
+            ItemStack stack = body.getItemBySlot(slot).copy();
+            if (stack.isEmpty()) continue;
+            any = true;
+            body.setItemSlot(slot, ItemStack.EMPTY);
+            if (!player.getInventory().add(stack)) player.drop(stack, false);
+        }
+        Gear.save(gearKey, level(), body);
+        if (any && !sleeping && hat.isEmpty()) wearHat(level());
+        say(player, any ? "Nih, aku balikin." : "Aku lagi nggak pakai apa-apa buat dibalikin.");
+    }
+
     private void claimBed(ServerPlayer player) {
         ServerLevel level = (ServerLevel) player.level();
         BlockPos found = Resources.nearest(level, player.blockPosition(),
@@ -937,6 +978,7 @@ public class Companion {
     }
 
     private void wearHat(ServerLevel level) {
+        if (!body.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) return; // pakai helm = topi dilepas
         MinecraftServer server = level.getServer();
         for (Object[] part : hatParts()) {
             UUID id = UUID.randomUUID();
