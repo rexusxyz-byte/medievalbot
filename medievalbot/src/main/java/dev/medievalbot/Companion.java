@@ -961,6 +961,7 @@ public class Companion {
     private void wake() {
         sleeping = false;
         body.setPose(Pose.STANDING);
+        physics(true); // glide di bawah mematikannya lagi selama digeser
         if (bed != null) { // berdiri di samping kasur
             ServerLevel level = level();
             for (Direction d : Direction.Plane.HORIZONTAL) {
