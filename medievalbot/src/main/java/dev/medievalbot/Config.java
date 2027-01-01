@@ -16,20 +16,32 @@ public class Config {
     public String personality = "Kamu tukang bangunan abad pertengahan yang ramah, penasaran, agak jenaka, dan punya pendapat sendiri. Kamu setia dan mau disuruh.";
     public int initiativeMinutes = 4; // 0 = tidak pernah mulai ngobrol sendiri
 
+    public transient String problem = "";  // kenapa config tidak terbaca
+    public transient String location = "";
+
     public static Config load() {
         Gson gson = new GsonBuilder().setPrettyPrinting().create();
         Path file = FabricLoader.getInstance().getConfigDir().resolve("medievalbot.json");
+        String problem = "";
         try {
             if (Files.exists(file)) {
                 Config c = gson.fromJson(Files.readString(file), Config.class);
-                if (c != null) return c;
+                if (c != null) {
+                    c.location = file.toString();
+                    c.apiKey = c.apiKey == null ? "" : c.apiKey.trim();
+                    return c;
+                }
             } else {
                 Files.writeString(file, gson.toJson(new Config()));
             }
         } catch (IOException | RuntimeException e) {
             System.err.println("[medievalbot] config tidak bisa dibaca: " + e.getMessage());
+            problem = "isi medievalbot.json salah ketik (cek tanda kutip dan koma)";
         }
-        return new Config();
+        Config fallback = new Config();
+        fallback.location = file.toString();
+        fallback.problem = problem;
+        return fallback;
     }
 
     public boolean hasAi() {

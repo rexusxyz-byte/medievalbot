@@ -17,14 +17,12 @@ import java.util.concurrent.CompletableFuture;
 public class Brain {
     public record Reply(String say, String action, String structure) {}
 
-    private final Config config;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final Deque<JsonObject> history = new ArrayDeque<>();
 
     private final Role role;
 
     public Brain(Config config, Role role) {
-        this.config = config;
         this.role = role;
     }
 
@@ -41,7 +39,10 @@ public class Brain {
     }
 
     public CompletableFuture<Reply> think(String input, String situation) {
-        if (!config.hasAi()) return CompletableFuture.completedFuture(offline(input));
+        Config config = Config.load(); // dibaca ulang, jadi tidak perlu restart setelah mengisi key
+        if (!config.hasAi()) return CompletableFuture.completedFuture(new Reply(
+                "AI belum aktif: " + (config.problem.isEmpty() ? "apiKey masih kosong" : config.problem)
+                        + ". File yang aku baca: " + config.location, "none", ""));
 
         String system = "Namamu " + role.displayName + ", karakter di Minecraft. " + role.persona()
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
@@ -77,16 +78,20 @@ public class Brain {
         return http.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString())
                 .thenApply(response -> {
                     if (response.statusCode() != 200) {
-                        Reply fallback = offline(input);
-                        return new Reply("(AI error " + response.statusCode() + ") " + fallback.say(),
-                                fallback.action(), fallback.structure());
+                        String detail = response.body().replaceAll("(?s).*?\"message\"\\s*:\\s*\"([^\"]*)\".*", "$1");
+                        return new Reply("(AI error " + response.statusCode() + ") "
+                                + detail.substring(0, Math.min(160, detail.length())), "none", "");
                     }
                     Reply reply = parse(response.body());
                     remember("user", input);
                     remember("assistant", reply.say());
                     return reply;
                 })
-                .exceptionally(e -> offline(input));
+                .exceptionally(e -> {
+                    Throwable cause = e.getCause() != null ? e.getCause() : e;
+                    System.err.println("[medievalbot] AI gagal: " + cause);
+                    return new Reply("AI gagal nyambung: " + cause.getClass().getSimpleName(), "none", "");
+                });
     }
 
     private static Reply parse(String raw) {
