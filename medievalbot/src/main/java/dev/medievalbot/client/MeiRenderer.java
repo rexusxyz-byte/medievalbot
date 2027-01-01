@@ -1,5 +1,6 @@
 package dev.medievalbot.client;
 
+import dev.medievalbot.Look;
 import dev.medievalbot.MeiEntity;
 import net.minecraft.client.model.HumanoidModel;
 import net.minecraft.client.model.geom.ModelLayers;
@@ -15,6 +16,8 @@ import net.minecraft.resources.Identifier;
 public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderState, PlayerModel> {
     private static final Identifier[] SKINS = {skin(""), skin("_blink"), skin("_happy")};
 
+    private final PlayerModel slimModel, wideModel;
+
     private static class State extends AvatarRenderState {
         int mood;
     }
@@ -29,6 +32,8 @@ public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderStat
                 ArmorModelSet.bake(ModelLayers.PLAYER_SLIM_ARMOR, context.getModelSet(),
                         part -> new HumanoidModel<AvatarRenderState>(part)),
                 context.getEquipmentRenderer()));
+        slimModel = model;
+        wideModel = new PlayerModel(context.bakeLayer(ModelLayers.PLAYER), false);
     }
 
     @Override
@@ -46,10 +51,14 @@ public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderStat
         state.showLeftSleeve = true;
         state.showRightSleeve = true;
         ((State) state).mood = mei.mood();
+        model = Look.get().slim ? slimModel : wideModel;
     }
 
     @Override
     public Identifier getTextureLocation(AvatarRenderState state) {
+        Look look = Look.get();
+        Identifier own = look.skin.isEmpty() ? null : Skins.texture(look.skin);
+        if (own != null) return own;
         return SKINS[Math.floorMod(((State) state).mood, SKINS.length)];
     }
 }

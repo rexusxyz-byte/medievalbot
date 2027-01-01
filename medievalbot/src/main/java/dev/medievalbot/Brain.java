@@ -45,7 +45,7 @@ public class Brain {
                 "AI belum aktif: " + (config.problem.isEmpty() ? "apiKey masih kosong" : config.problem)
                         + ". File yang aku baca: " + config.location, "none", ""));
 
-        String system = "Namamu " + role.displayName + ", karakter di Minecraft. " + role.persona()
+        String system = "Namamu " + Look.get().name + ", karakter di Minecraft. " + role.persona()
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
                 + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|ranch|unequip|fish|crouch|stand|run|walk|hit|bed|sleep|resume|stop|undo\","
                 + "\"structure\":\"rumah|menara|sumur|tembok|pasar (build), atau id item Minecraft + jumlah seperti \\\"iron_pickaxe 1\\\" (gather/craft), atau id mob seperti \\\"cow\\\" (attack)\"}. "
@@ -199,7 +199,7 @@ public class Brain {
             if (!words[i].matches(verbs)) continue;
             java.util.List<String> name = new java.util.ArrayList<>();
             for (int j = i + 1; j < words.length && name.size() < 3; j++)
-                if (!filler.contains(words[j]) && !words[j].matches("\\d+")) name.add(words[j]);
+                if (!filler.contains(words[j]) && !java.util.List.of(Look.get().name.toLowerCase().split(" ")).contains(words[j]) && !words[j].matches("\\d+")) name.add(words[j]);
                 else if (!name.isEmpty()) break;
             String joined = String.join("_", name);
             return java.util.Map.of("sapi", "cow", "babi", "pig", "domba", "sheep", "ayam", "chicken",

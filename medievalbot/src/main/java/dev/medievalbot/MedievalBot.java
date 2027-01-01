@@ -68,7 +68,7 @@ public class MedievalBot implements ModInitializer {
             Companion bot = new Companion(config, owner, role, bags.computeIfAbsent(owner, k -> new HashMap<>()));
             team.put(role, bot);
             bot.spawn(player);
-            bot.say(player, "Halo sayang, aku Mei.");
+            bot.say(player, "Halo sayang, aku " + Look.get().name + ".");
         }
     }
 
@@ -112,7 +112,8 @@ public class MedievalBot implements ModInitializer {
             Companion bot = team == null ? null : team.get(Role.MEI);
             if (bot == null) return;
             String text = message.signedContent();
-            if (!text.toLowerCase().matches("(?s).*\\b(mei+|setor|setoran|setorin|setorkan|setroran|storan|setran)\\b.*")) return;
+            if (!text.toLowerCase().matches("(?s).*\\b(mei+|" + java.util.regex.Pattern.quote(Look.get().name.toLowerCase())
+                    + "|setor|setoran|setorin|setorkan|setroran|storan|setran)\\b.*")) return;
             MinecraftServer server = ((net.minecraft.server.level.ServerLevel) sender.level()).getServer();
             server.execute(() -> bot.hear(server, text, false));
         });

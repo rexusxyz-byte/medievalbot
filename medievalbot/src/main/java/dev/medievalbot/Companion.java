@@ -145,7 +145,7 @@ public class Companion {
         MeiEntity mei = MeiEntity.TYPE.create(level, EntitySpawnReason.COMMAND);
         if (mei != null) {
             mei.snapTo(player.getX() + 1, player.getY(), player.getZ() + 1, player.getYRot(), 0);
-            mei.setCustomName(Component.literal(role.displayName));
+            mei.setCustomName(Component.literal(Look.get().name));
             mei.setCustomNameVisible(true);
             mei.setInvulnerable(true);
             mei.setPersistenceRequired();
@@ -181,7 +181,7 @@ public class Companion {
     }
 
     public void say(ServerPlayer player, String text) {
-        player.sendSystemMessage(Component.literal("<" + role.displayName + "> "
+        player.sendSystemMessage(Component.literal("<" + Look.get().name + "> "
                 + text));
     }
 
@@ -240,7 +240,7 @@ public class Companion {
         String situation = "waktu " + (level().isBrightOutside() ? "siang" : "malam")
                 + ", cuaca " + (level().isRaining() ? "hujan" : "cerah")
                 + ", nyawa pemain " + (int) player.getHealth() + "/20, " + describeBag();
-        brain.think(input.replaceAll("(?i)" + java.util.regex.Pattern.quote(role.displayName), "").trim(), situation)
+        brain.think(input.replaceAll("(?i)" + java.util.regex.Pattern.quote(Look.get().name), "").trim(), situation)
                 .whenComplete((reply, error) -> server.execute(() -> {
                     thinking = false;
                     ServerPlayer now = server.getPlayerList().getPlayer(owner);
@@ -797,6 +797,7 @@ public class Companion {
         if (player != null && body != null && !body.isRemoved()) chatter(server, player);
         behave(server);
         animate();
+        rename();
     }
 
     // potongan 3D: blok, x, y (dari puncak kepala), z, lebar, tinggi, panjang, goyangan
@@ -949,6 +950,12 @@ public class Companion {
         body.setDeltaMovement(Vec3.ZERO);
     }
 
+    /** Nama diganti lewat menu = langsung berubah di atas kepala. */
+    private void rename() {
+        if (body != null && !Look.get().name.equals(body.getName().getString()))
+            body.setCustomName(Component.literal(Look.get().name));
+    }
+
     private void glideStep() {
         Vec3 next = body.position().lerp(glideTo, 1.0 / glideTicks);
         body.snapTo(next.x, next.y, next.z, body.getYRot(), 0); // 1/20 jarak per tick
@@ -1060,7 +1067,7 @@ public class Companion {
             String[] idea = ideas[random.nextInt(ideas.length)];
             invite = idea[1];
             inviteAge = age;
-            say(player, "Sayang, cari " + idea[0] + " bareng yuk? Jawab 'Mei ayo' ya.");
+            say(player, "Sayang, cari " + idea[0] + " bareng yuk? Jawab '" + Look.get().name + " ayo' ya.");
         } else if (config.hasAi()) {
             hear(server, "(Pemain diam saja. Mulai obrolan singkat atas kemauanmu sendiri. action harus none.)", false);
         } else {
