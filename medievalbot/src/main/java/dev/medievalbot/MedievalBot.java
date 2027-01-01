@@ -74,6 +74,7 @@ public class MedievalBot implements ModInitializer {
 
     @Override
     public void onInitialize() {
+        MeiEntity.register();
         config = Config.load();
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registry, environment) -> dispatcher.register(

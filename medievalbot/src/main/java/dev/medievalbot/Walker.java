@@ -7,6 +7,8 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
@@ -37,13 +39,11 @@ public class Walker {
     public double pace = 0.2;      // blok per tick: jalan 0.2, lari 0.32
     public boolean canDig = true; // dimatikan saat jaga base supaya base tidak rusak
 
-    private double vx, vz, vy;     // momentum, supaya tidak gerak seperti bidak
-    public long movedTick = -1;
+    private Mob walking;
+    private boolean manual;        // true = jalur sendiri (perlu menggali atau buka pintu pagar)
 
     public void reset() {
-        vx = 0;
-        vz = 0;
-        vy = 0;
+        if (walking != null) walking.getNavigation().stop();
         path = new ArrayList<>();
         goal = null;
     }
@@ -145,23 +145,35 @@ public class Walker {
         return result;
     }
 
-    public Result go(LivingEntity body, BlockPos target, double reach) {
+    public Result go(LivingEntity entity, BlockPos target, double reach) {
+        Mob body = (Mob) entity;
         ServerLevel level = (ServerLevel) body.level();
+        walking = body;
         if (body.blockPosition().distSqr(target) <= reach * reach) {
             reset();
             return Result.ARRIVED;
         }
-        boolean stale = goal == null || goal.distSqr(target) > 4 || index >= path.size() || ++age > 60;
-        if (stale) {
-            path = search(level, body.blockPosition(), target, reach);
+        double speed = Math.sqrt(pace / 0.21); // 1.0 = jalan, sekitar 1.15 = lari
+        if (goal == null || goal.distSqr(target) > 2 || ++age > 20
+                || !manual && body.getNavigation().isDone() || manual && index >= path.size()) {
             goal = target;
-            index = 0;
             age = 0;
-            if (path.isEmpty()) return Result.STUCK;
+            index = 0;
+            Path route = body.getNavigation().createPath(target, 1);
+            manual = route == null || !route.canReach();
+            if (!manual) {
+                body.getNavigation().moveTo(route, speed);
+            } else {
+                body.getNavigation().stop();
+                path = search(level, body.blockPosition(), target, reach);
+                if (path.isEmpty()) return Result.STUCK;
+            }
+        }
+        if (!manual) {
+            body.getNavigation().setSpeedModifier(speed);
+            return Result.MOVING;
         }
         BlockPos next = path.get(index);
-
-        // buka pintu di depan, tutup lagi setelah lewat
         if (openedDoor != null && openedDoor.distSqr(body.blockPosition()) > 3) {
             swingDoor(level, openedDoor, false);
             openedDoor = null;
@@ -170,7 +182,6 @@ public class Walker {
             swingDoor(level, next, true);
             openedDoor = next;
         }
-
         // gali dulu kalau ada yang menghalangi
         for (BlockPos p : new BlockPos[]{
                 next.getY() < body.blockPosition().getY() ? next.above(2) : next, next.above(), next,
@@ -185,120 +196,13 @@ public class Walker {
             }
             return Result.MOVING;
         }
-
-        // potong belokan: tuju titik terjauh yang jalurnya lurus dan rata
-        for (int j = Math.min(path.size() - 1, index + 5); j > index; j--) {
-            if (straight(level, body.position(), path.get(j))) {
-                index = j;
-                next = path.get(j);
-                break;
-            }
-        }
-        step(level, body, next);
+        body.getMoveControl().setWantedPosition(next.getX() + 0.5, next.getY(), next.getZ() + 0.5, speed);
+        if (Math.hypot(next.getX() + 0.5 - body.getX(), next.getZ() + 0.5 - body.getZ()) < 0.45
+                && Math.abs(next.getY() - body.getY()) < 1) index++;
         return Result.MOVING;
     }
 
-    private static boolean walkable(ServerLevel level, BlockPos pos) {
-        return !door(level.getBlockState(pos)) && open(level, pos) && open(level, pos.above()) && floor(level, pos);
-    }
-
-    private static boolean straight(ServerLevel level, Vec3 from, BlockPos to) {
-        if (Math.abs(from.y - to.getY()) > 0.2) return false;
-        double dx = to.getX() + 0.5 - from.x, dz = to.getZ() + 0.5 - from.z;
-        double length = Math.sqrt(dx * dx + dz * dz);
-        if (length < 0.1) return true;
-        double sideX = -dz / length * 0.3, sideZ = dx / length * 0.3; // selebar badan
-        for (double t = 0.25; t <= length; t += 0.25)
-            for (int side = -1; side <= 1; side++)
-                if (!walkable(level, BlockPos.containing(from.x + dx * t / length + sideX * side, to.getY(),
-                        from.z + dz * t / length + sideZ * side))) return false;
-        return true;
-    }
-
-    /** Tinggi pijakan di suatu titik (slab, farmland, dan tangga ikut dihitung). */
-    private static double ground(ServerLevel level, double x, double y, double z) {
-        BlockPos pos = BlockPos.containing(x, y + 1.2, z);
-        for (int i = 0; i < 6; i++, pos = pos.below()) {
-            BlockState s = level.getBlockState(pos);
-            if (door(s)) continue;
-            var shape = s.getCollisionShape(level, pos);
-            if (shape.isEmpty()) continue;
-            double top = pos.getY() + shape.max(Direction.Axis.Y);
-            if (top <= y + 1.3) return top;
-        }
-        return y - 1;
-    }
-
-    /** Satu tick gerakan ala pemain: akselerasi, lompat, jatuh, dan belok pelan. */
-    private void step(ServerLevel level, LivingEntity body, BlockPos next) {
-        movedTick = level.getGameTime();
-        double dx = next.getX() + 0.5 - body.getX();
-        double dz = next.getZ() + 0.5 - body.getZ();
-        double flat = Math.sqrt(dx * dx + dz * dz);
-        boolean last = index >= path.size() - 1;
-        double speed = last ? Math.min(pace, 0.06 + flat * 0.25) : pace; // melambat saat mau sampai
-        double wantX = flat > 0.01 ? dx / flat * Math.min(speed, flat) : 0;
-        double wantZ = flat > 0.01 ? dz / flat * Math.min(speed, flat) : 0;
-        vx += (wantX - vx) * 0.4;
-        vz += (wantZ - vz) * 0.4;
-        double x = body.getX() + vx, z = body.getZ() + vz, y = body.getY();
-        // momentum tidak boleh membawa masuk ke tembok
-        if (!open(level, BlockPos.containing(x, next.getY() + 0.1, z))) {
-            vx = wantX;
-            vz = wantZ;
-            x = body.getX() + vx;
-            z = body.getZ() + vz;
-        }
-        if (level.getFluidState(body.blockPosition()).is(FluidTags.WATER)) {
-            y += Math.max(-0.1, Math.min(0.1, next.getY() + 0.1 - y));
-            vy = 0;
-        } else {
-            double floor = ground(level, x, y, z);
-            boolean standing = y <= ground(level, body.getX(), y, body.getZ()) + 0.05;
-            if (floor > y + 0.6) { // naik satu blok: lompat dulu, baru maju
-                if (standing) vy = 0.42;
-                x = body.getX();
-                z = body.getZ();
-                floor = ground(level, x, y, z);
-            }
-            if (vy > 0 || y > floor + 0.001) {
-                y += vy;
-                vy = (vy - 0.08) * 0.98;
-                if (y <= floor && vy <= 0) {
-                    y = floor;
-                    vy = 0;
-                }
-            } else {
-                y = floor;
-                vy = 0;
-            }
-        }
-        if (flat > 0.15) turn(body, (float) Math.toDegrees(Math.atan2(-dx, dz)), 4, 22);
-        body.snapTo(x, y, z, body.getYRot(), body.getXRot()); // langkah kecil tiap tick
-        double left = Math.hypot(next.getX() + 0.5 - x, next.getZ() + 0.5 - z);
-        if (left < (last ? 0.2 : 0.45) && Math.abs(next.getY() - y) < 0.6) index++;
-    }
-
-    private static float approach(float from, float to, float max) {
-        float diff = ((to - from) % 360 + 540) % 360 - 180;
-        return from + Math.max(-max, Math.min(max, diff));
-    }
-
-    /** Putar pelan-pelan: kepala lebih dulu, badan menyusul. */
-    private static void turn(LivingEntity body, float yaw, float pitch, float max) {
-        float head = approach(body.getYHeadRot(), yaw, max + 10);
-        float chest = approach(body.getYRot(), yaw, max);
-        body.setYRot(chest);
-        body.setYBodyRot(chest);
-        body.setYHeadRot(head);
-        body.setXRot(approach(body.getXRot(), pitch, max));
-    }
-
     static void look(LivingEntity body, Vec3 target) {
-        double dx = target.x - body.getX(), dz = target.z - body.getZ();
-        double dy = target.y - body.getEyeY();
-        float yaw = (float) Math.toDegrees(Math.atan2(-dx, dz));
-        float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
-        turn(body, yaw, pitch, 20);
+        if (body instanceof Mob mob) mob.getLookControl().setLookAt(target.x, target.y, target.z, 30, 40);
     }
 }

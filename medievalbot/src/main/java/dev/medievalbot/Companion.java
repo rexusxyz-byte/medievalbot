@@ -19,6 +19,8 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Animal;
@@ -100,7 +102,6 @@ public class Companion {
     private boolean stayUp;        // disuruh begadang sampai pagi
     private int age;
     private int petAge = -1000;
-    private Vec3 lastPos = Vec3.ZERO;
     private final Set<BlockPos> unreachable = new HashSet<>();
 
     private LivingEntity body;
@@ -141,19 +142,16 @@ public class Companion {
     public void spawn(ServerPlayer player) {
         remove();
         ServerLevel level = (ServerLevel) player.level();
-        // mannequin = entity berbentuk player, skinnya dari file di dalam mod
-        UUID id = UUID.randomUUID();
-        long hi = id.getMostSignificantBits(), lo = id.getLeastSignificantBits();
-        String command = String.format(java.util.Locale.ROOT,
-                "summon minecraft:mannequin %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],CustomName:\"%s\",CustomNameVisible:1b,"
-                        + "profile:{texture:\"medievalbot:entity/%s\",model:\"slim\"},immovable:1b,hide_description:1b,"
-                        + "Invulnerable:1b,NoGravity:1b,Tags:[\"" + tag(owner, role) + "\"]}",
-                player.getX() + 1, player.getY(), player.getZ() + 1.5,
-                (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo, role.displayName, role.skin);
-        MinecraftServer server = level.getServer();
-        server.getCommands().performPrefixedCommand(
-                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
-        body = (LivingEntity) level.getEntity(id);
+        MeiEntity mei = MeiEntity.TYPE.create(level, EntitySpawnReason.COMMAND);
+        if (mei != null) {
+            mei.snapTo(player.getX() + 1, player.getY(), player.getZ() + 1, player.getYRot(), 0);
+            mei.setCustomName(Component.literal(role.displayName));
+            mei.setCustomNameVisible(true);
+            mei.setInvulnerable(true);
+            mei.setPersistenceRequired();
+            level.addFreshEntity(mei);
+        }
+        body = mei;
         if (body == null) say(player, "Aku gagal muncul. Kirim latest.log ke pembuat mod ya.");
         homeKey = level.getServer().getWorldData().getLevelName() + "/" + level.dimension() + "/" + owner + "/" + role;
         bed = Homes.get(homeKey);
@@ -810,10 +808,7 @@ public class Companion {
     }
 
     private void face(String mood) {
-        if (mood.equals(shownMood)) return;
-        shownMood = mood;
-        run("data merge entity " + body.getUUID() + " {profile:{texture:\"medievalbot:entity/" + role.skin + mood
-                + "\",model:\"slim\"}}");
+        ((MeiEntity) body).setMood(mood.equals("_blink") ? 1 : mood.equals("_happy") ? 2 : 0);
     }
 
     public void expectBed(BlockPos clicked) { placedNear = clicked; }
@@ -943,20 +938,29 @@ public class Companion {
 
     /** Pindah sedikit demi sedikit, bukan loncat. */
     private void glide(Vec3 target) {
+        physics(false); // selama digeser, gravitasi dan AI dimatikan
         glideTo = target;
         glideTicks = 20;
+    }
+
+    private void physics(boolean on) {
+        ((Mob) body).setNoAi(!on);
+        body.setNoGravity(!on);
+        body.setDeltaMovement(Vec3.ZERO);
     }
 
     private void glideStep() {
         Vec3 next = body.position().lerp(glideTo, 1.0 / glideTicks);
         body.snapTo(next.x, next.y, next.z, body.getYRot(), 0); // 1/20 jarak per tick
-        if (--glideTicks == 0 && sleeping)
-            run("data merge entity " + body.getUUID() + " {pose:\"sleeping\"}");
+        if (--glideTicks == 0) {
+            if (sleeping) body.setPose(Pose.SLEEPING);
+            else physics(true);
+        }
     }
 
     private void wake() {
         sleeping = false;
-        run("data merge entity " + body.getUUID() + " {pose:\"standing\"}");
+        body.setPose(Pose.STANDING);
         if (bed != null) { // berdiri di samping kasur
             ServerLevel level = level();
             for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -995,17 +999,7 @@ public class Companion {
     private void animate() {
         if (body == null || body.isRemoved()) return;
         age++;
-        boolean walking = body.position().distanceToSqr(lastPos) > 0.0004;
-        lastPos = body.position();
         // ekspresi: senyum setelah dielus, sesekali berkedip
-        if (!sleeping && glideTicks == 0 && walker.movedTick != level().getGameTime()) {
-            ServerLevel level = level();
-            BlockPos below = BlockPos.containing(body.getX(), body.getY() - 0.05, body.getZ());
-            if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()
-                    && level.getFluidState(below).isEmpty())
-                body.snapTo(body.getX(), body.getY() - Math.min(0.25, body.getY() - below.getY()), body.getZ(),
-                        body.getYRot(), body.getXRot());
-        }
         if (sleeping) {
             face("_blink");
             return;
@@ -1120,7 +1114,7 @@ public class Companion {
         boolean wants = crouchOrder || (player.isShiftKeyDown() && body.distanceTo(player) < 5);
         if (wants == crouching) return;
         crouching = wants;
-        run("data merge entity " + body.getUUID() + " {pose:\"" + (wants ? "crouching" : "standing") + "\"}");
+        body.setPose(wants ? Pose.CROUCHING : Pose.STANDING);
     }
 
     private BlockPos findWater() {
