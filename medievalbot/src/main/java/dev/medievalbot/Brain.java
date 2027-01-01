@@ -117,27 +117,27 @@ public class Brain {
             String[] found = item(t);
             return new Reply("Siap sayang.", "give", found == null ? "" : found[0] + " " + found[1]);
         }
-        if (has(t, "mancing|pancing|mancingin") || t.contains(" cari ikan ")) return new Reply("Oke, aku mancing.", "fish", "");
+        if (has(t, "mancing|pancing|mancingin") || t.contains(" cari ikan ")) return new Reply("Oke, mancing dulu~", "fish", "");
         if (has(t, "jongkok|nunduk")) return new Reply("Gini?", "crouch", "");
         if (has(t, "berdiri")) return new Reply("Oke.", "stand", "");
         if (has(t, "lari|lariin")) return new Reply("Ayo balapan!", "run", "");
-        if (has(t, "jalan aja|pelan")) return new Reply("Oke, santai.", "walk", "");
-        if (has(t, "lepas|copot|lepasin")) return new Reply("Oke.", "unequip", "");
+        if (has(t, "jalan aja|pelan")) return new Reply("Oke, pelan-pelan aja.", "walk", "");
+        if (has(t, "lepas|copot|lepasin")) return new Reply("Iya, aku lepas.", "unequip", "");
         if (has(t, "kasur|kasurmu")) return new Reply("Oke.", "bed", "");
-        if (has(t, "tidur")) return new Reply("Iya.", "sleep", "");
-        if (has(t, "berhenti|stop")) return new Reply("Oke, berhenti.", "stop", "");
-        if (has(t, "jaga|jagain")) return new Reply("Tenang, aku jagain.", "guard", has(t, "base|rumah|markas") ? "base" : "");
-        if (has(t, "tani|bertani|kebun|panen")) return new Reply("Oke.", "farm", "");
-        if (has(t, "ternak|hewan")) return new Reply("Oke.", "ranch", "");
-        if (has(t, "bongkar|undo")) return new Reply("Aku bongkar yang terakhir.", "undo", "");
-        if (has(t, "lanjut|lanjutin")) return new Reply("Lanjut kerja.", "resume", "");
-        if (has(t, "tas")) return new Reply("Cek tas dulu.", "bag", "");
+        if (has(t, "tidur")) return new Reply("Hoaam, iya.", "sleep", "");
+        if (has(t, "berhenti|stop")) return new Reply("Oke, udahan.", "stop", "");
+        if (has(t, "jaga|jagain")) return new Reply("Santai, aku jagain.", "guard", has(t, "base|rumah|markas") ? "base" : "");
+        if (has(t, "tani|bertani|kebun|panen")) return new Reply("Gas, ke kebun~", "farm", "");
+        if (has(t, "ternak|hewan")) return new Reply("Siap, kasih makan dulu.", "ranch", "");
+        if (has(t, "bongkar|undo")) return new Reply("Yah, dibongkar? Oke deh.", "undo", "");
+        if (has(t, "lanjut|lanjutin")) return new Reply("Oke, lanjut!", "resume", "");
+        if (has(t, "tas")) return new Reply("Bentar, cek tas.", "bag", "");
         for (String s : Builder.TYPES)
             if (has(t, s) && has(t, "bangun|bangunin|buat|buatin|bikin|bikinin"))
                 return new Reply("Siap, aku bangun " + s + "!", "build", s);
         if (has(t, "serang|buru|bunuh")) {
             String mob = after(t, "serang|buru|bunuh");
-            if (!mob.isEmpty()) return new Reply("Oke, aku serang.", "attack", mob);
+            if (!mob.isEmpty()) return new Reply("Serahin ke aku!", "attack", mob);
         }
         if (has(t, "cari|cariin|carikan|ambil|ambilin|tambang|tebang|craft|buat|buatin|bikin|bikinin|lebur")) {
             String[] found = item(t);
@@ -145,12 +145,12 @@ public class Brain {
                 String name = after(t, "cari|cariin|carikan|ambil|ambilin|tambang|tebang|craft|buat|buatin|bikin|bikinin|lebur");
                 if (!name.isEmpty()) found = new String[]{name, amount(t, 1)};
             }
-            if (found != null) return new Reply("Oke.", "craft", found[0] + " " + (!found[1].equals("0") ? found[1]
+            if (found != null) return new Reply("Siap, bentar ya~", "craft", found[0] + " " + (!found[1].equals("0") ? found[1]
                     : java.util.List.of("cobblestone", "kayu", "sand", "coal", "dirt").contains(found[0]) ? "16" : "1"));
         }
-        if (has(t, "ikut|ikutin")) return new Reply("Ayo, aku di belakangmu.", "follow", "");
-        if (has(t, "tunggu|diam")) return new Reply("Aku tunggu di sini.", "stay", "");
-        if (has(t, "sini|kesini")) return new Reply("Datang!", "come", "");
+        if (has(t, "ikut|ikutin")) return new Reply("Yuk, aku ngikut.", "follow", "");
+        if (has(t, "tunggu|diam")) return new Reply("Oke, aku tunggu sini ya.", "stay", "");
+        if (has(t, "sini|kesini")) return new Reply("Iyaa, dateng!", "come", "");
         return null;
     }
 
@@ -194,6 +194,6 @@ public class Brain {
     }
 
     static Reply offline(String input) {
-        return new Reply("Hehe, iya sayang. Otak AI-ku belum aktif, jadi aku belum bisa ngobrol panjang.", "none", "");
+        return new Reply("Hehe, iya sayang. Aku belum bisa ngobrol panjang nih, AI-nya belum aktif.", "none", "");
     }
 }

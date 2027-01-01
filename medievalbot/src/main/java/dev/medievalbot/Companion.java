@@ -222,11 +222,11 @@ public class Companion {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null) return;
         if (body.isRemoved()) {
-            say(player, "Aku ketinggalan jauh. Ketik /bot panggil.");
+            say(player, "Yah, aku ketinggalan jauh nih. Ketik /bot panggil dong.");
             return;
         }
         if (thinking) {
-            say(player, "Sebentar, aku masih mikir.");
+            say(player, "Bentar, lagi mikir~");
             return;
         }
         boolean spontaneous = input.startsWith("(");
@@ -276,7 +276,7 @@ public class Companion {
             case "walk" -> runOrder = false;
             case "sleep" -> {
                 stayUp = false;
-                if (bed == null) say(player, "Aku belum punya kasur. Dekatkan aku ke kasur, lalu bilang 'ini kasurmu'.");
+                if (bed == null) say(player, "Aku belum punya kasur nih. Ajak aku ke deket kasur, terus bilang 'ini kasurmu'.");
             }
             case "guard" -> {
                 guarding = true;
@@ -284,20 +284,20 @@ public class Companion {
                     stopWork();
                     base = player.blockPosition();
                     baseLevel = (ServerLevel) player.level();
-                    say(player, "Base ini aku jaga, radius 24 blok.");
+                    say(player, "Siap, base aku jagain. Santai aja.");
                 }
             }
             case "ranch" -> {
                 stopWork();
                 base = null;
                 ranch = player.blockPosition();
-                say(player, "Hewan-hewannya aku urus!");
+                say(player, "Hewannya biar aku yang urus~");
             }
             case "hit" -> {
                 ServerPlayer victim = target[0].isEmpty() || target[0].equals("aku") ? player
                         : ((ServerLevel) player.level()).getServer().getPlayerList().getPlayerByName(target[0]);
                 if (victim == null || victim.level() != body.level() || body.distanceTo(victim) > 5) {
-                    say(player, "Orangnya nggak ada di dekatku.");
+                    say(player, "Orangnya nggak ada di sini, ih.");
                 } else if (victim.getHealth() > 4) { // cuma jitakan, tidak pernah mematikan
                     Walker.look(body, victim.getEyePosition());
                     body.swing(InteractionHand.MAIN_HAND);
@@ -308,18 +308,18 @@ public class Companion {
                 stopWork();
                 base = null;
                 farm = player.blockPosition();
-                say(player, "Siap, aku urus kebunnya.");
+                say(player, "Oke, kebunnya aku urusin ya.");
             }
             case "resume" -> { paused = false; unreachable.clear(); }
             case "bag" -> say(player, describeBag());
             case "give" -> setoran(player, target);
-            case "undo" -> { stopWork(); if (!builder.undo()) say(player, "Belum ada yang bisa dibongkar."); }
+            case "undo" -> { stopWork(); if (!builder.undo()) say(player, "Belum ada yang bisa dibongkar, tau."); }
             case "build" -> build(player, target[0]);
             case "gather", "craft" -> {
                 if (target[0].equals("kayu") || target[0].equals("log")) target[0] = nearbyLog();
                 Item item = Planner.byName(target[0]);
                 if (item == null || item == Items.AIR) {
-                    say(player, "Aku nggak kenal '" + target[0] + "'. Pakai nama Inggrisnya, misal iron_pickaxe.");
+                    say(player, "Hah, '" + target[0] + "' itu apa? Coba pakai nama Inggrisnya deh, misal iron pickaxe.");
                     return;
                 }
                 int count = 1;
@@ -335,7 +335,7 @@ public class Companion {
 
     public void build(ServerPlayer player, String type) {
         if (!Builder.TYPES.contains(type)) {
-            say(player, "Aku bisanya: " + String.join(", ", Builder.TYPES) + ".");
+            say(player, "Aku baru bisa bikin: " + String.join(", ", Builder.TYPES) + ".");
             return;
         }
         stopWork();
@@ -343,7 +343,7 @@ public class Companion {
         builder.start(type, (ServerLevel) player.level(), origin, player.getDirection());
         buildSite = player.blockPosition();
         building = true;
-        say(player, "Siap. Aku kumpulin bahan dulu.");
+        say(player, "Oke, aku cari bahannya dulu ya~");
     }
 
     private String describeBag() {
@@ -365,7 +365,7 @@ public class Companion {
         if (item != null && item != Items.AIR && bag.getOrDefault(item, 0) < Math.max(1, count)) {
             wanted = item;
             wantedCount = count > 0 ? Math.min(count, 256) : 16;
-            say(player, "Aku carikan dulu ya, sayang.");
+            say(player, "Bentar ya sayang, aku cariin dulu.");
         }
         deliverItem = item == Items.AIR ? null : item;
         delivering = true;
@@ -390,7 +390,7 @@ public class Companion {
             bag.remove(item);
         }
         delivering = false;
-        say(player, any ? "Nih setorannya, sayang." : "Tasku masih kosong, sayang.");
+        say(player, any ? "Nih setorannya, sayang~" : "Yah, tasku masih kosong.");
     }
 
     private String nearbyLog() {
@@ -400,7 +400,7 @@ public class Companion {
 
     private void pause(ServerPlayer player, String why) {
         voice("no");
-        say(player, why + " Bilang 'lanjut' kalau sudah siap.");
+        say(player, why + " Bilang 'lanjut' aja kalau mau diterusin.");
         paused = true;
         step = null;
         ore = null;
@@ -408,7 +408,7 @@ public class Companion {
 
     private void finished(ServerPlayer player) {
         voice("done");
-        say(player, "Sudah beres: " + bag.getOrDefault(wanted, 0) + " " + Planner.label(wanted) + ".");
+        say(player, "Beres! Dapet " + bag.getOrDefault(wanted, 0) + " " + Planner.label(wanted) + ".");
         wanted = null;
     }
 
@@ -426,7 +426,7 @@ public class Companion {
                 int sand = cost.getOrDefault(Resource.PASIR, 0);
                 if (planner.logs() < logs) {
                     BlockPos tree = Resources.nearest(level(), body.blockPosition(), s -> s.is(BlockTags.LOGS), unreachable);
-                    if (tree == null) { pause(player, "Nggak ada pohon di sekitar."); return; }
+                    if (tree == null) { pause(player, "Nggak ada pohon di sini, nih."); return; }
                     item = level().getBlockState(tree).getBlock().asItem();
                     count = bag.getOrDefault(item, 0) + 1;
                 } else if (bag.getOrDefault(Items.COBBLESTONE, 0) < stone) {
@@ -440,7 +440,7 @@ public class Companion {
                     if (walker.go(body, buildSite, 3) == Walker.Result.MOVING) return;
                     pay(logs, stone, sand);
                     building = false;
-                    say(player, "Bahan lengkap, mulai bangun!");
+                    say(player, "Bahannya udah komplit, gas bangun!");
                     return;
                 }
             }
@@ -452,7 +452,7 @@ public class Companion {
             }
         }
         switch (step.kind()) {
-            case FAIL -> pause(player, "Waduh, " + step.problem() + ".");
+            case FAIL -> pause(player, "Aduh, " + step.problem() + " nih.");
             case CRAFT, SMELT -> {
                 if (step.station() != null && !atStation(player, step.station())) return;
                 int time = step.kind() == Planner.Kind.SMELT ? 200 : 30;
@@ -501,7 +501,7 @@ public class Companion {
                 return false;
             }
         }
-        pause(player, "Nggak ada tempat buat naruh " + Planner.label(item) + ".");
+        pause(player, "Nggak ada tempat buat naruh nih " + Planner.label(item) + ".");
         return false;
     }
 
@@ -610,7 +610,7 @@ public class Companion {
         fedTick = server.getTickCount();
         ItemStack bread = new ItemStack(Items.BREAD, 4);
         if (!player.getInventory().add(bread)) player.drop(bread, false);
-        say(player, "Kamu kelihatan lapar. Ini roti, dimakan ya.");
+        say(player, "Kamu laper ya? Nih roti, makan dulu.");
     }
 
     private void pay(int logs, int stone, int sand) {
@@ -634,7 +634,7 @@ public class Companion {
                     && step.blocks().test(level.getBlockState(ore.below()))) ore = ore.below();
             workTicks = 0;
             if (ore == null) {
-                pause(player, "Nggak nemu " + Planner.label(step.item()) + " di sekitar.");
+                pause(player, "Nggak nemu " + Planner.label(step.item()) + " di sekitar sini.");
                 return;
             }
         }
@@ -731,7 +731,7 @@ public class Companion {
         }
         if (body.distanceTo(prey) > 2.8) {
             if (walker.go(body, prey.blockPosition(), 2) == Walker.Result.STUCK) {
-                pause(player, "Aku nggak bisa nyampe ke " + mobLabel(name) + ".");
+                pause(player, "Duh, aku nggak bisa nyamperin " + mobLabel(name) + ".");
                 prey = null;
             }
             return false;
@@ -797,7 +797,7 @@ public class Companion {
             Homes.set(homeKey, bed);
             stayUp = false;
             voice("ok");
-            say(player, "Kasur baru buatku? Makasih!");
+            say(player, "Ih, kasur baru buat aku? Makasih~");
         }
         placedNear = null;
     }
@@ -815,7 +815,7 @@ public class Companion {
         face("_happy");
         petAge = age;
         voice("ok");
-        say(player, "Buat aku? Makasih, sayang!");
+        say(player, "Buat aku? Ihh makasih, sayang!");
         return true;
     }
 
@@ -830,7 +830,7 @@ public class Companion {
         }
         Gear.save(gearKey, level(), body);
         if (!sleeping) wearHat(level());
-        say(player, any ? "Nih, aku balikin." : "Aku lagi nggak pakai apa-apa buat dibalikin.");
+        say(player, any ? "Nih, aku balikin ya." : "Lah, aku lagi nggak pakai apa-apa.");
     }
 
     private void claimBed(ServerPlayer player) {
@@ -838,14 +838,14 @@ public class Companion {
         BlockPos found = Resources.nearest(level, player.blockPosition(),
                 s -> s.getBlock() instanceof BedBlock, Set.of());
         if (found == null || found.distSqr(player.blockPosition()) > 36) {
-            say(player, "Berdiri dekat kasurnya dulu, ya.");
+            say(player, "Deketin kasurnya dulu dong.");
             return;
         }
         BlockState state = level.getBlockState(found);
         bed = state.getValue(BedBlock.PART) == BedPart.HEAD ? found : found.relative(state.getValue(BedBlock.FACING));
         Homes.set(homeKey, bed);
         stayUp = false;
-        say(player, "Ini kasurku? Makasih, nanti malam aku tidur di sini.");
+        say(player, "Ini kasurku? Asik, ntar malem aku tidur sini.");
     }
 
     /** true = sedang tidur atau sedang jalan pulang ke kasur. */
@@ -945,7 +945,7 @@ public class Companion {
         run(String.format(java.util.Locale.ROOT, "particle minecraft:heart %.2f %.2f %.2f 0.3 0.2 0.3 0 7",
                 body.getX(), body.getY() + 2.3, body.getZ()));
         voice("pet");
-        say(player, "Ehehe... elus lagi dong.");
+        say(player, "Ehehe... lagi dong~");
     }
 
     private void wearHat(ServerLevel level) {
@@ -1013,9 +1013,9 @@ public class Companion {
     }
 
     private static final String[] CHATS = {
-            "Sayang, udah makan belum?", "Lagi mikirin apa? Cerita dong.", "Aku seneng nemenin kamu.",
-            "Jangan lupa minum ya, sayang.", "Rumah kita enaknya ditambah apa lagi, ya?",
-            "Pemandangannya bagus ya di sini.", "Kalau capek istirahat dulu aja, nggak apa-apa."};
+            "Sayang, udah makan belum?", "Lagi mikirin apa sih? Cerita dong.", "Seneng deh bisa nemenin kamu.",
+            "Jangan lupa minum ya, sayang.", "Enaknya rumah kita ditambahin apa lagi, ya?",
+            "Eh, di sini bagus banget tau.", "Kalau capek, rebahan dulu aja gapapa."};
 
     /** Tiap 2-4 menit Mei ngomong sendiri; sesekali ngajak cari bahan bareng. */
     private void chatter(MinecraftServer server, ServerPlayer player) {
@@ -1044,25 +1044,25 @@ public class Companion {
         String t = input.toLowerCase();
         if (t.matches(".*\\b(gak|ga|nggak|enggak|males|nanti|jangan)\\b.*")) {
             invite = null;
-            say(player, "Oke, lain kali aja ya.");
+            say(player, "Yaudah, lain kali aja~");
             return true;
         }
         if (!t.matches(".*\\b(ayo|ayok|yuk|gas|oke|ok|boleh|iya)\\b.*")) return false;
         String what = invite;
         invite = null;
         voice("ok");
-        say(player, "Asik! Ayo bareng.");
+        say(player, "Asiik, gas bareng!");
         act(player, new Brain.Reply("", "craft", what + " 32"));
         return true;
     }
 
     /** Dipukul atau diejek: dia kesel lalu membalas pelan. */
     public void annoy(ServerPlayer player) {
-        if (sleeping) { say(player, "Hmm... jangan ganggu, aku ngantuk."); return; }
+        if (sleeping) { say(player, "Hmm... apa sih, ngantuk tau."); return; }
         if (angry > 0) return;
         angry = 120;
         voice("fight");
-        say(player, "Ih, nyebelin! Sini kamu!");
+        say(player, "Ih, nyebelin banget! Sini kamu!");
     }
 
     private boolean sulk(ServerPlayer player) {
@@ -1077,7 +1077,7 @@ public class Companion {
         body.swing(InteractionHand.MAIN_HAND);
         if (player.getHealth() > 4) // cuma jitakan, tidak pernah mematikan
             player.hurtServer(level(), level().damageSources().mobAttack(body), 2.0f);
-        say(player, "Rasain! Udah, aku nggak marah lagi.");
+        say(player, "Rasain, wlee! Udah, nggak ngambek lagi.");
         angry = 0;
         return true;
     }
@@ -1109,7 +1109,7 @@ public class Companion {
             biteAt = 0;
             workTicks = 0;
             if (water == null) {
-                say(player, "Nggak ada air di sekitar sini, sayang.");
+                say(player, "Nggak ada air di sini, sayang.");
                 fishing = false;
                 return;
             }
@@ -1211,7 +1211,7 @@ public class Companion {
                 }
                 if (!builder.busy()) {
                     voice("done");
-                    say(player, "Selesai! Gimana menurutmu?");
+                    say(player, "Jadi deh! Gimana, bagus nggak?");
                 }
             }
             return;
