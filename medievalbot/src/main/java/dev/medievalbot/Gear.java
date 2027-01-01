@@ -5,6 +5,10 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.Items;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -24,6 +28,20 @@ public final class Gear {
 
     private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("medievalbot-armor.json");
 
+    private static final Identifier HAT = Identifier.fromNamespaceAndPath("medievalbot", "topi_jerami");
+
+    /** Topi jerami bawaan: item biasa dengan model 3D sendiri, dipakai di slot kepala. */
+    static ItemStack hat() {
+        ItemStack stack = new ItemStack(Items.PAPER);
+        stack.set(DataComponents.ITEM_MODEL, HAT);
+        stack.set(DataComponents.CUSTOM_NAME, Component.literal("Topi Jerami"));
+        return stack;
+    }
+
+    static boolean isHat(ItemStack stack) {
+        return HAT.equals(stack.get(DataComponents.ITEM_MODEL));
+    }
+
     private static JsonObject all() throws IOException {
         return Files.exists(FILE) ? JsonParser.parseString(Files.readString(FILE)).getAsJsonObject() : new JsonObject();
     }
@@ -33,7 +51,7 @@ public final class Gear {
         JsonObject gear = new JsonObject();
         for (EquipmentSlot slot : SLOTS) {
             ItemStack stack = body.getItemBySlot(slot);
-            if (!stack.isEmpty())
+            if (!stack.isEmpty() && !isHat(stack))
                 ItemStack.CODEC.encodeStart(ops, stack).result().ifPresent(json -> gear.add(slot.getName(), json));
         }
         try {

@@ -36,9 +36,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
-import java.util.ArrayList;
 import java.util.EnumMap;
-import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -51,7 +49,6 @@ import java.util.UUID;
 public class Companion {
     private enum Mode { FOLLOW, STAY }
 
-    private static final double NECK = 1.41; // tinggi poros kepala
     private static final Map<Companion, BlockPos> claims = new HashMap<>(); // blok yang sedang digarap
     private boolean together;     // perintah untuk "kalian": semua ikut membantu
 
@@ -65,7 +62,6 @@ public class Companion {
     private final UUID owner;
     private final Map<Item, Integer> bag; // satu tas untuk bertiga
     private final Planner planner;
-    private final List<Entity> hat = new ArrayList<>();
     private BlockPos ranch;
     private String shownMood = "";
     private String heldTool = "";
@@ -173,8 +169,6 @@ public class Companion {
 
     public void remove() {
         stopWork();
-        hat.forEach(Entity::discard);
-        hat.clear();
         if (body != null) body.discard();
         body = null;
     }
@@ -672,8 +666,11 @@ public class Companion {
             tool = new ItemStack(Planner.byName(own));
         // lama memukul tergantung kerasnya blok, mirip pemain
         int needed = Math.max(12, (int) (state.getDestroySpeed(level, ore) * (tool.isEmpty() ? 30 : 15)));
-        if (++breaking % 5 == 1) {
+        if (++breaking % 7 == 1) {
             body.swing(InteractionHand.MAIN_HAND);
+            run(String.format(java.util.Locale.ROOT, "particle minecraft:block{block_state:\"%s\"} %.2f %.2f %.2f 0.3 0.3 0.3 0.05 12",
+                    net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(state.getBlock()),
+                    ore.getX() + 0.5, ore.getY() + 0.5, ore.getZ() + 0.5));
             var sound = state.getSoundType();
             level.playSound(null, ore, sound.getHitSound(), SoundSource.BLOCKS, 0.4f, sound.getPitch() * 0.6f);
         }
@@ -762,38 +759,10 @@ public class Companion {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player != null && body != null && !body.isRemoved()) chatter(server, player);
         behave(server);
-        moveHat();
+        animate();
     }
 
     // potongan 3D: blok, x, y (dari puncak kepala), z, lebar, tinggi, panjang, goyangan
-    private Object[][] hatParts() { // topi jerami
-        return new Object[][]{
-                {"bamboo_planks", 0.000, -0.070, 0.000, 1.040, 0.035, 0.572, 0.0},
-                {"bamboo_planks", 0.000, -0.068, 0.000, 0.572, 0.035, 1.040, 0.0},
-                {"bamboo_planks", 0.000, -0.066, 0.000, 0.853, 0.035, 0.853, 0.0},
-                {"bamboo_mosaic", 0.000, -0.045, 0.000, 0.900, 0.035, 0.495, 0.0},
-                {"bamboo_mosaic", 0.000, -0.043, 0.000, 0.495, 0.035, 0.900, 0.0},
-                {"bamboo_mosaic", 0.000, -0.041, 0.000, 0.738, 0.035, 0.738, 0.0},
-                {"bamboo_mosaic", 0.000, -0.010, 0.000, 0.540, 0.140, 0.297, 0.0},
-                {"bamboo_mosaic", 0.000, -0.008, 0.000, 0.297, 0.140, 0.540, 0.0},
-                {"bamboo_mosaic", 0.000, -0.006, 0.000, 0.443, 0.140, 0.443, 0.0},
-                {"bamboo_mosaic", 0.000, 0.130, 0.000, 0.460, 0.070, 0.253, 0.0},
-                {"bamboo_mosaic", 0.000, 0.132, 0.000, 0.253, 0.070, 0.460, 0.0},
-                {"bamboo_mosaic", 0.000, 0.134, 0.000, 0.377, 0.070, 0.377, 0.0},
-                {"bamboo_planks", 0.000, 0.190, 0.000, 0.320, 0.040, 0.176, 0.0},
-                {"bamboo_planks", 0.000, 0.192, 0.000, 0.176, 0.040, 0.320, 0.0},
-                {"bamboo_planks", 0.000, 0.194, 0.000, 0.262, 0.040, 0.262, 0.0},
-                {"green_wool", 0.000, 0.000, 0.000, 0.565, 0.065, 0.311, 0.0},
-                {"green_wool", 0.000, 0.002, 0.000, 0.311, 0.065, 0.565, 0.0},
-                {"green_wool", 0.000, 0.004, 0.000, 0.463, 0.065, 0.463, 0.0},
-                {"green_wool", 0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
-                {"green_wool", -0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
-                {"green_wool", 0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
-                {"green_wool", -0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
-                {"yellow_wool", 0.220, 0.020, 0.220, 0.090, 0.090, 0.090, 0.0},
-                {"white_wool", 0.290, 0.020, 0.190, 0.070, 0.070, 0.070, 0.0}};
-    }
-
     private void run(String command) {
         ServerLevel level = level();
         MinecraftServer server = level.getServer();
@@ -834,11 +803,7 @@ public class Companion {
         if (slot == null || !Gear.SLOTS.contains(slot)) return false;
         ItemStack old = body.getItemBySlot(slot).copy();
         body.setItemSlot(slot, held.split(1));
-        if (!old.isEmpty() && !player.getInventory().add(old)) player.drop(old, false);
-        if (slot == EquipmentSlot.HEAD) {
-            hat.forEach(Entity::discard);
-            hat.clear();
-        }
+        if (!old.isEmpty() && !Gear.isHat(old) && !player.getInventory().add(old)) player.drop(old, false);
         Gear.save(gearKey, level(), body);
         face("_happy");
         petAge = age;
@@ -851,13 +816,13 @@ public class Companion {
         boolean any = false;
         for (EquipmentSlot slot : Gear.SLOTS) {
             ItemStack stack = body.getItemBySlot(slot).copy();
-            if (stack.isEmpty()) continue;
+            if (stack.isEmpty() || Gear.isHat(stack)) continue;
             any = true;
             body.setItemSlot(slot, ItemStack.EMPTY);
             if (!player.getInventory().add(stack)) player.drop(stack, false);
         }
         Gear.save(gearKey, level(), body);
-        if (any && !sleeping && hat.isEmpty()) wearHat(level());
+        if (!sleeping) wearHat(level());
         say(player, any ? "Nih, aku balikin." : "Aku lagi nggak pakai apa-apa buat dibalikin.");
     }
 
@@ -924,8 +889,7 @@ public class Companion {
             case NORTH -> 270;
             default -> 180;
         };
-        hat.forEach(Entity::discard); // topi dilepas saat tidur
-        hat.clear();
+        takeOffHat(); // topi dilepas saat tidur
         body.setYRot(yaw);
         body.setYBodyRot(yaw);
         body.setYHeadRot(yaw);
@@ -978,26 +942,14 @@ public class Companion {
     }
 
     private void wearHat(ServerLevel level) {
-        if (!body.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) return; // pakai helm = topi dilepas
-        MinecraftServer server = level.getServer();
-        for (Object[] part : hatParts()) {
-            UUID id = UUID.randomUUID();
-            long hi = id.getMostSignificantBits(), lo = id.getLeastSignificantBits();
-            double w = (double) part[4], h = (double) part[5], d = (double) part[6];
-            String command = String.format(java.util.Locale.ROOT,
-                    "summon minecraft:block_display %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],block_state:{Name:\"minecraft:%s\"},"
-                            + "Tags:[\"" + tag(owner, role) + "\"],teleport_duration:2,transformation:{left_rotation:[0f,0f,0f,1f],right_rotation:[0f,0f,0f,1f],"
-                            + "translation:[%.3ff,%.3ff,%.3ff],scale:[%.3ff,%.3ff,%.3ff]}}",
-                    body.getX(), body.getY() + NECK, body.getZ(), (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo,
-                    part[0], (double) part[1] - w / 2, 1.85 - NECK + (double) part[2], (double) part[3] - d / 2, w, h, d);
-            server.getCommands().performPrefixedCommand(
-                    server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
-            Entity piece = level.getEntity(id);
-            if (piece != null) hat.add(piece);
-        }
+        if (body.getItemBySlot(EquipmentSlot.HEAD).isEmpty()) body.setItemSlot(EquipmentSlot.HEAD, Gear.hat());
     }
 
-    private void moveHat() {
+    private void takeOffHat() {
+        if (Gear.isHat(body.getItemBySlot(EquipmentSlot.HEAD))) body.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
+    }
+
+    private void animate() {
         if (body == null || body.isRemoved()) return;
         age++;
         boolean walking = body.position().distanceToSqr(lastPos) > 0.0004;
@@ -1016,19 +968,6 @@ public class Companion {
             return;
         }
         face(age - petAge < 60 ? "_happy" : age % 70 < 3 ? "_blink" : "");
-        double yaw = Math.toRadians(body.getYHeadRot());
-        double rightX = Math.cos(yaw), rightZ = Math.sin(yaw);
-        double frontX = -Math.sin(yaw), frontZ = Math.cos(yaw);
-        // jalan: rambut dan rok berayun; dielus: aksesori ikut bergoyang senang
-        boolean happy = age - petAge < 40;
-        double side = walking ? Math.sin(age * 0.45) * 0.035 : happy ? Math.sin(age * 0.9) * 0.03 : Math.sin(age * 0.08) * 0.006;
-        double back = walking ? 0.035 + Math.abs(Math.sin(age * 0.45)) * 0.02 : 0;
-        Object[][] parts = hatParts();
-        for (int i = 0; i < hat.size() && i < parts.length; i++) {
-            double sway = (double) parts[i][7];
-            hat.get(i).snapTo(body.getX() + (rightX * side - frontX * back) * sway, body.getY() + NECK - (crouching ? 0.3 : 0),
-                    body.getZ() + (rightZ * side - frontZ * back) * sway, body.getYHeadRot(), body.getXRot());
-        }
     }
 
     /** Beri makan hewan supaya berkembang biak, dan punguti hasilnya. */

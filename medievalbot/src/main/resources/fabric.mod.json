@@ -5,6 +5,18 @@
   "name": "Medieval Bot",
   "description": "Teman AI yang bisa diajak ngobrol, disuruh, dan membangun gaya medieval.",
   "environment": "*",
-  "entrypoints": { "main": ["dev.medievalbot.MedievalBot"] },
-  "depends": { "fabricloader": ">=0.18.1", "minecraft": "1.21.11", "java": ">=21", "fabric-api": "*" }
+  "entrypoints": {
+    "main": [
+      "dev.medievalbot.MedievalBot"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "mixins": [
+    "medievalbot.mixins.json"
+  ]
 }
