@@ -68,6 +68,8 @@ public class Companion {
     private String shownMood = "";
     private String heldTool = "";
     private boolean fishing;
+    private Vec3 glideTo;          // tujuan gerakan halus (naik/turun kasur)
+    private int glideTicks;
     private BlockPos water;
     private int biteAt;
     private boolean crouchOrder;
@@ -835,6 +837,10 @@ public class Companion {
 
     /** true = sedang tidur atau sedang jalan pulang ke kasur. */
     private boolean bedtime() {
+        if (glideTicks > 0) {
+            glideStep();
+            return true;
+        }
         ServerLevel level = level();
         long time = level.getDayTime() % 24000;
         boolean night = time > 12500 && time < 23500;
@@ -879,11 +885,24 @@ public class Companion {
         };
         hat.forEach(Entity::discard); // topi dilepas saat tidur
         hat.clear();
-        body.snapTo(bed.getX() + 0.5 - facing.getStepX() * 1.5, bed.getY() + 0.69,
-                bed.getZ() + 0.5 - facing.getStepZ() * 1.5, yaw, 0);
+        body.setYRot(yaw);
         body.setYBodyRot(yaw);
         body.setYHeadRot(yaw);
-        run("data merge entity " + body.getUUID() + " {pose:\"sleeping\"}");
+        glide(new Vec3(bed.getX() + 0.5 - facing.getStepX() * 1.5, bed.getY() + 0.69,
+                bed.getZ() + 0.5 - facing.getStepZ() * 1.5));
+    }
+
+    /** Pindah sedikit demi sedikit, bukan loncat. */
+    private void glide(Vec3 target) {
+        glideTo = target;
+        glideTicks = 20;
+    }
+
+    private void glideStep() {
+        Vec3 next = body.position().lerp(glideTo, 1.0 / glideTicks);
+        body.snapTo(next.x, next.y, next.z, body.getYRot(), 0); // 1/20 jarak per tick
+        if (--glideTicks == 0 && sleeping)
+            run("data merge entity " + body.getUUID() + " {pose:\"sleeping\"}");
     }
 
     private void wake() {
@@ -895,7 +914,7 @@ public class Companion {
                 BlockPos spot = bed.relative(d);
                 if (level.getBlockState(spot).getCollisionShape(level, spot).isEmpty()
                         && level.getBlockState(spot.above()).getCollisionShape(level, spot.above()).isEmpty()) {
-                    body.snapTo(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5, body.getYRot(), 0);
+                    glide(new Vec3(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5));
                     break;
                 }
             }
@@ -942,7 +961,7 @@ public class Companion {
         boolean walking = body.position().distanceToSqr(lastPos) > 0.0004;
         lastPos = body.position();
         // ekspresi: senyum setelah dielus, sesekali berkedip
-        if (!sleeping) {
+        if (!sleeping && glideTicks == 0) {
             ServerLevel level = level();
             BlockPos below = BlockPos.containing(body.getX(), body.getY() - 0.05, body.getZ());
             if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()
