@@ -109,46 +109,85 @@ public class Brain {
         return o.has(key) && !o.get(key).isJsonNull() ? o.get(key).getAsString() : "";
     }
 
-    /** Tanpa AI: kenali perintah dari kata kunci. */
-    static Reply offline(String input) {
-        String t = input.toLowerCase();
-        if (t.contains("kasur")) return new Reply("Oke.", "bed", "");
-        if (t.contains("tidur")) return new Reply("Hoaam, oke.", "sleep", "");
-        java.util.List<String> words = java.util.List.of(t.split("\\W+"));
-        if (words.contains("setor")) return new Reply("Siap.", "give", "");
-        if (words.contains("tas")) return new Reply("Cek tas dulu.", "bag", "");
-        if (t.contains("jaga")) return new Reply("Tenang, aku jagain.", "guard", t.contains("base") || t.contains("rumah") ? "base" : "");
-        if (t.contains("tani") || t.contains("kebun") || t.contains("panen")) return new Reply("Oke.", "farm", "");
-        if (t.contains("lanjut")) return new Reply("Lanjut kerja.", "resume", "");
-        for (String s : Builder.TYPES) {
-            if (t.contains(s) && (t.contains("bangun") || t.contains("buat") || t.contains("bikin")))
+    /** Perintah dari kata kunci di mana pun dalam kalimat; null = cuma ngobrol. */
+    static Reply command(String input) {
+        String t = " " + input.toLowerCase().replaceAll("[^a-z0-9_]+", " ").trim() + " ";
+        if (t.contains(" jangan ")) return null;
+        if (has(t, "setor|setoran|setorin|setorkan|setroran|storan|setran")) {
+            String[] found = item(t);
+            return new Reply("Siap sayang.", "give", found == null ? "" : found[0] + " " + found[1]);
+        }
+        if (has(t, "kasur|kasurmu")) return new Reply("Oke.", "bed", "");
+        if (has(t, "tidur")) return new Reply("Iya.", "sleep", "");
+        if (has(t, "berhenti|stop")) return new Reply("Oke, berhenti.", "stop", "");
+        if (has(t, "jaga|jagain")) return new Reply("Tenang, aku jagain.", "guard", has(t, "base|rumah|markas") ? "base" : "");
+        if (has(t, "tani|bertani|kebun|panen")) return new Reply("Oke.", "farm", "");
+        if (has(t, "ternak|hewan")) return new Reply("Oke.", "ranch", "");
+        if (has(t, "bongkar|undo")) return new Reply("Aku bongkar yang terakhir.", "undo", "");
+        if (has(t, "lanjut|lanjutin")) return new Reply("Lanjut kerja.", "resume", "");
+        if (has(t, "tas")) return new Reply("Cek tas dulu.", "bag", "");
+        for (String s : Builder.TYPES)
+            if (has(t, s) && has(t, "bangun|bangunin|buat|buatin|bikin|bikinin"))
                 return new Reply("Siap, aku bangun " + s + "!", "build", s);
+        if (has(t, "serang|buru|bunuh")) {
+            String mob = after(t, "serang|buru|bunuh");
+            if (!mob.isEmpty()) return new Reply("Oke, aku serang.", "attack", mob);
         }
-        if (t.contains("ternak") || t.contains("hewan")) return new Reply("Oke.", "ranch", "");
-        if (words.contains("pukul")) return new Reply("Oke.", "hit", t.substring(t.indexOf("pukul") + 5).trim());
-        String[] parts = t.trim().split("\\s+", 2);
-        if (parts.length == 2) {
-            String verb = parts[0];
-            String rest = parts[1].replaceAll("\\b(bareng|dong|ya|sampai|sampe|sebanyak)\\b", "");
-            boolean stack = rest.matches(".*\\bstac?k\\b.*");
-            String count = rest.replaceAll("\\D+", "");
-            if (stack) count = String.valueOf(64 * (count.isEmpty() ? 1 : Integer.parseInt(count)));
-            String name = rest.replaceAll("\\b(satu|stac?k)\\b|\\d+", "").trim().replaceAll("\\s+", "_");
-            name = java.util.Map.ofEntries(java.util.Map.entry("batu", "cobblestone"),
-                    java.util.Map.entry("pasir", "sand"), java.util.Map.entry("besi", "iron_ingot"),
-                    java.util.Map.entry("batubara", "coal"), java.util.Map.entry("sapi", "cow"),
-                    java.util.Map.entry("babi", "pig"), java.util.Map.entry("domba", "sheep"),
-                    java.util.Map.entry("ayam", "chicken"), java.util.Map.entry("laba", "spider")).getOrDefault(name, name);
-            if (java.util.List.of("serang", "buru", "bunuh").contains(verb))
-                return new Reply("Oke, aku serang " + name + ".", "attack", name);
-            if (java.util.List.of("cari", "ambil", "tambang", "tebang", "craft", "buat", "bikin", "lebur").contains(verb))
-                return new Reply("Oke.", "craft", name + " " + (count.isEmpty() ? "1" : count));
+        if (has(t, "cari|cariin|carikan|ambil|ambilin|tambang|tebang|craft|buat|buatin|bikin|bikinin|lebur")) {
+            String[] found = item(t);
+            if (found == null) { // nama Inggris: kata setelah kata kerja
+                String name = after(t, "cari|cariin|carikan|ambil|ambilin|tambang|tebang|craft|buat|buatin|bikin|bikinin|lebur");
+                if (!name.isEmpty()) found = new String[]{name, amount(t, 1)};
+            }
+            if (found != null) return new Reply("Oke.", "craft", found[0] + " " + (!found[1].equals("0") ? found[1]
+                    : java.util.List.of("cobblestone", "kayu", "sand", "coal", "dirt").contains(found[0]) ? "16" : "1"));
         }
-        if (t.contains("ikut")) return new Reply("Ayo, aku di belakangmu.", "follow", "");
-        if (t.contains("tunggu") || t.contains("diam")) return new Reply("Aku tunggu di sini.", "stay", "");
-        if (t.contains("sini")) return new Reply("Datang!", "come", "");
-        if (words.contains("stop") || t.contains("berhenti")) return new Reply("Oke, berhenti.", "stop", "");
-        if (t.contains("undo") || t.contains("bongkar")) return new Reply("Aku bongkar yang terakhir.", "undo", "");
-        return new Reply("Otak AI-ku belum aktif, tapi aku paham: ikut, tunggu, sini, bangun rumah.", "none", "");
+        if (has(t, "ikut|ikutin")) return new Reply("Ayo, aku di belakangmu.", "follow", "");
+        if (has(t, "tunggu|diam")) return new Reply("Aku tunggu di sini.", "stay", "");
+        if (has(t, "sini|kesini")) return new Reply("Datang!", "come", "");
+        return null;
+    }
+
+    private static boolean has(String text, String words) {
+        return text.matches(".*\\b(" + words + ")\\b.*");
+    }
+
+    private static String amount(String t, int fallback) {
+        String number = t.replaceAll("\\D+", "");
+        int n = number.isEmpty() ? 0 : Integer.parseInt(number.substring(0, Math.min(4, number.length())));
+        if (has(t, "stack|stak|setack")) n = 64 * Math.max(1, n);
+        return String.valueOf(n > 0 ? n : fallback);
+    }
+
+    /** Cari nama barang di dalam kalimat: {id, jumlah}. */
+    private static String[] item(String t) {
+        String[][] names = {{"batubara", "coal"}, {"coal", "coal"}, {"batu", "cobblestone"}, {"cobblestone", "cobblestone"},
+                {"kayu", "kayu"}, {"pasir", "sand"}, {"sand", "sand"}, {"besi", "iron_ingot"}, {"emas", "raw_gold"},
+                {"diamond", "diamond"}, {"berlian", "diamond"}, {"tanah", "dirt"}, {"gandum", "wheat"}};
+        for (String[] name : names)
+            if (has(t, name[0])) return new String[]{name[1], amount(t, 0)};
+        return null;
+    }
+
+    /** Kata benda setelah kata kerja, lewati kata imbuhan. */
+    private static String after(String t, String verbs) {
+        java.util.List<String> filler = java.util.List.of("dong", "ya", "yah", "deh", "aku", "gw", "gue", "si", "itu",
+                "sini", "mei", "bareng", "satu", "stack", "sampai", "sampe", "tolong", "nih", "lah", "buat");
+        String[] words = t.trim().split(" ");
+        for (int i = 0; i < words.length; i++) {
+            if (!words[i].matches(verbs)) continue;
+            java.util.List<String> name = new java.util.ArrayList<>();
+            for (int j = i + 1; j < words.length && name.size() < 3; j++)
+                if (!filler.contains(words[j]) && !words[j].matches("\\d+")) name.add(words[j]);
+                else if (!name.isEmpty()) break;
+            String joined = String.join("_", name);
+            return java.util.Map.of("sapi", "cow", "babi", "pig", "domba", "sheep", "ayam", "chicken",
+                    "laba", "spider", "semua", "monster").getOrDefault(joined, joined);
+        }
+        return "";
+    }
+
+    static Reply offline(String input) {
+        return new Reply("Hehe, iya sayang. Otak AI-ku belum aktif, jadi aku belum bisa ngobrol panjang.", "none", "");
     }
 }

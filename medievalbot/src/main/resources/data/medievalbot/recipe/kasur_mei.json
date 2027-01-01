@@ -3,13 +3,13 @@
   "category": "misc",
   "ingredients": [
     "#minecraft:beds",
-    "minecraft:leather"
+    "minecraft:poppy"
   ],
   "result": {
-    "id": "minecraft:brown_bed",
+    "id": "minecraft:pink_bed",
     "count": 1,
     "components": {
-      "minecraft:custom_name": "Kasur Hana"
+      "minecraft:custom_name": "Kasur Mei"
     }
   }
 }

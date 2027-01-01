@@ -1,15 +1,11 @@
-KASUR (craft di crafting table, bentuk bebas):
-  Kasur Yuki = kasur apa saja + iron ingot
-  Kasur Hana = kasur apa saja + leather
-  Kasur Sora = kasur apa saja + wheat
-Bot MUNCUL begitu kasurnya kamu craft. Pasang kasurnya di rumah mereka. Malam hari mereka tidur di situ.
-
-TIGA BOT: Yuki (mining), Hana (cari bahan), Sora (bertani). /bot panggil memunculkan ketiganya.
-Sebut namanya di chat, atau "kalian" untuk semua. Contoh: "Yuki cari besi", "Hana cari kayu 10",
-"Sora bertani", "Hana urus ternak", "Yuki pukul aku", "kalian jaga base".
-
-MEDIEVAL BOT - Minecraft Java 1.21.11 (Fabric)
-Catatan: kode ini BELUM di-compile atau dites.
+MEI - teman/pacar dalam game
+Craft "Kasur Mei": kasur apa saja + poppy (bunga merah). Mei muncul begitu kasurnya jadi.
+Sebut "Mei" di chat. Kata kerjanya boleh di mana saja:
+  setoran (semua) | setoran batu | setoran kayu 1 stack
+  cari batu | cari kayu 1 stack | craft iron pickaxe | ikut | tunggu | berhenti
+  bertani | ternak | jaga base | serang zombie | bangun rumah | tidur
+Tiap 2-4 menit dia ngomong sendiri; kalau diajak cari bahan, jawab "Mei ayo".
+Klik kanan dengan tangan kosong = elus.
 
 A. BUILD JADI .jar (gratis, lewat GitHub)
 1. Buat akun github.com, buat repository baru.
@@ -32,14 +28,3 @@ C. AKTIFKAN OTAK AI
    dan model ke nama model yang sudah diunduh.
 Chat yang menyebut nama bot dikirim ke penyedia AI tersebut.
 
-D. MAIN
-/bot panggil          memunculkan bot
-/bot bangun rumah     rumah | menara | sumur | tembok | pasar
-/bot pergi            menghilangkan bot
-Di chat: "Arya ikut aku", "Arya tunggu", "Arya bikin menara", "Arya bongkar", "Arya apa kabar?"
-KERJA BABU (tulis nama bot di depan)
-cari kayu 10 | cari batu 20 | craft iron_pickaxe | craft torch 8 | buru sapi | serang zombie
-jaga aku | jaga base | bertani | serang monster | tas | setor (harus dekat) | lanjut | berhenti
-Barang pakai nama Inggris Minecraft. Dia jalan kaki dan menggali, tidak teleport.
-
-Hadap ke tanah datar yang kosong sebelum menyuruh membangun.

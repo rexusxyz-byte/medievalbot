@@ -55,7 +55,12 @@ public class MedievalBot implements ModInitializer {
             if (team.containsKey(role) || Homes.get(key(server, owner, role)) == null) continue;
             var source = server.createCommandSourceStack()
                     .withLevel((net.minecraft.server.level.ServerLevel) player.level()).withSuppressedOutput();
-            // bersihkan sisa dari sesi sebelumnya
+            // bersihkan sisa dari sesi sebelumnya, termasuk tiga bot versi lama
+            for (String old : new String[]{"yuki", "hana", "sora"})
+                server.getCommands().performPrefixedCommand(source,
+                        "kill @e[tag=mb_" + owner.toString().replace("-", "") + "_" + old + "]");
+            for (String old : new String[]{"Yuki", "Hana", "Sora"})
+                server.getCommands().performPrefixedCommand(source, "kill @e[type=minecraft:mannequin,name=" + old + "]");
             server.getCommands().performPrefixedCommand(source, "kill @e[tag=" + Companion.tag(owner, role) + "]");
             server.getCommands().performPrefixedCommand(source,
                     "kill @e[type=minecraft:mannequin,name=" + role.displayName + "]");
@@ -63,7 +68,7 @@ public class MedievalBot implements ModInitializer {
             team.put(role, bot);
             bot.spawn(player);
             bot.voice("halo");
-            bot.say(player, "Halo, aku " + role.displayName + ", " + role.job + " kamu.");
+            bot.say(player, "Halo sayang, aku Mei.");
         }
     }
 
@@ -80,7 +85,7 @@ public class MedievalBot implements ModInitializer {
                             dismiss(player.getUUID());
                             away.remove(player.getUUID());
                             player.sendSystemMessage(Component.literal(
-                                    "Bot muncul kalau kasurnya sudah kamu craft (Kasur Yuki / Hana / Sora)."));
+                                    "Mei muncul kalau kasurnya sudah kamu craft (Kasur Mei)."));
                             return 1;
                         }))
                         .then(Commands.literal("pergi").executes(ctx -> {
@@ -93,28 +98,22 @@ public class MedievalBot implements ModInitializer {
                                 .then(Commands.argument("jenis", StringArgumentType.word()).executes(ctx -> {
                                     ServerPlayer player = ctx.getSource().getPlayerOrException();
                                     Map<Role, Companion> team = teams.get(player.getUUID());
-                                    if (team == null || !team.containsKey(Role.BAHAN))
-                                        player.sendSystemMessage(Component.literal("Craft Kasur Hana dulu."));
-                                    else team.get(Role.BAHAN)
+                                    if (team == null || !team.containsKey(Role.MEI))
+                                        player.sendSystemMessage(Component.literal("Craft Kasur Mei dulu."));
+                                    else team.get(Role.MEI)
                                             .build(player, StringArgumentType.getString(ctx, "jenis").toLowerCase());
                                     return 1;
                                 })))));
 
-        // sebut nama bot, atau "kalian" untuk ketiganya
+        // sebut "Mei" di chat; kata "setoran" tetap jalan walau tanpa nama
         ServerMessageEvents.CHAT_MESSAGE.register((message, sender, params) -> {
             Map<Role, Companion> team = teams.get(sender.getUUID());
-            if (team == null) return;
+            Companion bot = team == null ? null : team.get(Role.MEI);
+            if (bot == null) return;
             String text = message.signedContent();
-            String lower = text.toLowerCase();
+            if (!text.toLowerCase().matches("(?s).*\\b(mei+|setor|setoran|setorin|setorkan|setroran|storan|setran)\\b.*")) return;
             MinecraftServer server = ((net.minecraft.server.level.ServerLevel) sender.level()).getServer();
-            for (Role role : Role.values()) {
-                if (!lower.contains("kalian") && !lower.contains("bareng") && !lower.matches("(?s).*\\b" + role.skin + "\\b.*")) continue;
-                Companion bot = team.get(role);
-                if (bot == null) continue;
-                String order = text.replaceAll("(?i)\\bkalian\\b", "").trim();
-                boolean forAll = lower.contains("kalian") || lower.contains("bareng");
-                server.execute(() -> bot.hear(server, order, forAll));
-            }
+            server.execute(() -> bot.hear(server, text, false));
         });
 
         // memasang "Kasur <nama>" hasil craft = bot itu otomatis memakainya

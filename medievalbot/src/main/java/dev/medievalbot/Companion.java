@@ -61,6 +61,13 @@ public class Companion {
     private final List<Entity> hat = new ArrayList<>();
     private BlockPos ranch;
     private String shownMood = "";
+    private String heldTool = "";
+    private boolean delivering;
+    private Item deliverItem;
+    private String invite;
+    private int inviteAge;
+    private int nextChat = 2400;
+    private int sleepAt;
     private BlockPos bed;          // bagian kepala kasur
     private String homeKey;
     private boolean sleeping;
@@ -119,7 +126,7 @@ public class Companion {
                 "summon minecraft:mannequin %.2f %.2f %.2f {UUID:[I;%d,%d,%d,%d],CustomName:\"%s\",CustomNameVisible:1b,"
                         + "profile:{texture:\"medievalbot:entity/%s\",model:\"slim\"},immovable:1b,hide_description:1b,"
                         + "Invulnerable:1b,NoGravity:1b,Tags:[\"" + tag(owner, role) + "\"]}",
-                player.getX() + role.ordinal() - 1, player.getY(), player.getZ() + 1.5,
+                player.getX() + 1, player.getY(), player.getZ() + 1.5,
                 (int) (hi >> 32), (int) hi, (int) (lo >> 32), (int) lo, role.displayName, role.skin);
         MinecraftServer server = level.getServer();
         server.getCommands().performPrefixedCommand(
@@ -132,14 +139,17 @@ public class Companion {
         if (body != null) {
             wearHat(level);
             shownMood = "";
-            String tool = switch (role) {
-                case MINING -> "iron_pickaxe";
-                case BAHAN -> "iron_axe";
-                case TANI -> "iron_hoe";
-            };
-            run("item replace entity " + body.getUUID() + " weapon.mainhand with minecraft:" + tool);
+            heldTool = "";
+            equip("iron_pickaxe");
         }
         mode = Mode.FOLLOW;
+    }
+
+    /** Ganti alat di tangan sesuai kerjaan. */
+    private void equip(String tool) {
+        if (body == null || tool.equals(heldTool)) return;
+        heldTool = tool;
+        run("item replace entity " + body.getUUID() + " weapon.mainhand with minecraft:" + tool);
     }
 
     public void remove() {
@@ -164,7 +174,7 @@ public class Companion {
 
     public void say(ServerPlayer player, String text) {
         player.sendSystemMessage(Component.literal("<" + role.displayName + "> "
-                + (config.hasAi() ? "" : role.opener) + text));
+                + text));
     }
 
     private void stopWork() {
@@ -182,6 +192,8 @@ public class Companion {
         breaking = 0;
         paused = false;
         workTicks = 0;
+        delivering = false;
+        invite = null;
         farm = null;
         plot = null;
         ranch = null;
@@ -198,7 +210,15 @@ public class Companion {
             say(player, "Sebentar, aku masih mikir.");
             return;
         }
-        idleTicks = 0;
+        boolean spontaneous = input.startsWith("(");
+        if (!spontaneous && answerInvite(player, input)) return;
+        // perintah yang jelas langsung dikerjakan, walau ada kata tambahan
+        Brain.Reply order = spontaneous ? null : Brain.command(input);
+        if (order != null) {
+            say(player, order.say());
+            act(player, order);
+            return;
+        }
         thinking = true;
         String situation = "waktu " + (level().isBrightOutside() ? "siang" : "malam")
                 + ", cuaca " + (level().isRaining() ? "hujan" : "cerah")
@@ -239,14 +259,12 @@ public class Companion {
                 }
             }
             case "ranch" -> {
-                if (role != Role.BAHAN) { say(player, "Ternak itu urusannya Hana."); return; }
                 stopWork();
                 base = null;
                 ranch = player.blockPosition();
                 say(player, "Hewan-hewannya aku urus!");
             }
             case "hit" -> {
-                if (role != Role.MINING) { say(player, "Yang suka mukul itu Yuki."); return; }
                 ServerPlayer victim = target[0].isEmpty() || target[0].equals("aku") ? player
                         : ((ServerLevel) player.level()).getServer().getPlayerList().getPlayerByName(target[0]);
                 if (victim == null || victim.level() != body.level() || body.distanceTo(victim) > 5) {
@@ -258,7 +276,6 @@ public class Companion {
                 }
             }
             case "farm" -> {
-                if (role != Role.TANI) { say(player, "Kebun itu bagiannya Sora."); return; }
                 stopWork();
                 base = null;
                 farm = player.blockPosition();
@@ -266,15 +283,11 @@ public class Companion {
             }
             case "resume" -> { paused = false; unreachable.clear(); }
             case "bag" -> say(player, describeBag());
-            case "give" -> give(player);
+            case "give" -> setoran(player, target);
             case "undo" -> { stopWork(); if (!builder.undo()) say(player, "Belum ada yang bisa dibongkar."); }
             case "build" -> build(player, target[0]);
             case "gather", "craft" -> {
-                if (target[0].equals("kayu") || target[0].equals("log")) { // jenis pohon yang ada di dekat sini
-                    BlockPos tree = Resources.nearest(level(), body.blockPosition(), s -> s.is(BlockTags.LOGS), Set.of());
-                    target[0] = tree == null ? "oak_log"
-                            : Planner.id(level().getBlockState(tree).getBlock().asItem());
-                }
+                if (target[0].equals("kayu") || target[0].equals("log")) target[0] = nearbyLog();
                 Item item = Planner.byName(target[0]);
                 if (item == null || item == Items.AIR) {
                     say(player, "Aku nggak kenal '" + target[0] + "'. Pakai nama Inggrisnya, misal iron_pickaxe.");
@@ -283,11 +296,6 @@ public class Companion {
                 int count = 1;
                 if (target.length > 1) try { count = Integer.parseInt(target[1]); } catch (NumberFormatException ignored) { }
                 stopWork();
-                Role expert = Role.forItem(Planner.id(item));
-                if (!together && expert != null && expert != role) {
-                    say(player, "Itu tugasnya " + expert.displayName + ". Panggil dia ya.");
-                    return;
-                }
                 wanted = item;
                 wantedCount = bag.getOrDefault(item, 0) + Math.max(1, Math.min(count, 256));
             }
@@ -315,21 +323,50 @@ public class Companion {
         return text.toString();
     }
 
-    private void give(ServerPlayer player) {
-        if (body.distanceTo(player) > 6) {
-            say(player, "Mendekat dulu.");
+    /** "setoran" = serahkan semua; "setoran batu" = batu saja (dicari dulu kalau belum punya). */
+    private void setoran(ServerPlayer player, String[] target) {
+        Item item = target[0].isEmpty() ? null : Planner.byName(target[0]);
+        if (target[0].equals("kayu")) {
+            item = bag.keySet().stream().filter(k -> Planner.isLog(k) && bag.get(k) > 0).findFirst().orElse(null);
+            if (item == null) item = Planner.byName(nearbyLog());
+        }
+        int count = 0;
+        if (target.length > 1) try { count = Integer.parseInt(target[1]); } catch (NumberFormatException ignored) { }
+        stopWork();
+        if (item != null && item != Items.AIR && bag.getOrDefault(item, 0) < Math.max(1, count)) {
+            wanted = item;
+            wantedCount = count > 0 ? Math.min(count, 256) : 16;
+            say(player, "Aku carikan dulu ya, sayang.");
+        }
+        deliverItem = item == Items.AIR ? null : item;
+        delivering = true;
+    }
+
+    private void deliver(ServerPlayer player) {
+        if (body.level() != player.level()) return;
+        if (body.distanceTo(player) > 3.5) {
+            walker.go(body, player.blockPosition(), 2);
             return;
         }
-        bag.forEach((item, n) -> {
-            int left = n;
+        boolean any = false;
+        for (Item item : new HashSet<>(bag.keySet())) {
+            if (deliverItem != null && item != deliverItem) continue;
+            int left = bag.getOrDefault(item, 0);
             while (left > 0) {
                 ItemStack stack = new ItemStack(item, Math.min(left, new ItemStack(item).getMaxStackSize()));
                 left -= stack.getCount();
+                any = true;
                 if (!player.getInventory().add(stack)) player.drop(stack, false);
             }
-        });
-        bag.clear();
-        say(player, "Ini buat kamu.");
+            bag.remove(item);
+        }
+        delivering = false;
+        say(player, any ? "Nih setorannya, sayang." : "Tasku masih kosong, sayang.");
+    }
+
+    private String nearbyLog() {
+        BlockPos tree = Resources.nearest(level(), body.blockPosition(), s -> s.is(BlockTags.LOGS), Set.of());
+        return tree == null ? "oak_log" : Planner.id(level().getBlockState(tree).getBlock().asItem());
     }
 
     private void pause(ServerPlayer player, String why) {
@@ -455,8 +492,7 @@ public class Companion {
     }
 
     private boolean hasHoe() {
-        return role == Role.TANI // Sora sudah memegang cangkul
-                || bag.entrySet().stream().anyMatch(e -> e.getValue() > 0 && Planner.id(e.getKey()).endsWith("_hoe"));
+        return true; // Mei selalu bawa cangkul
     }
 
     private boolean nearWater(ServerLevel level, BlockPos pos) {
@@ -468,6 +504,7 @@ public class Companion {
     /** Panen, tanam ulang, tanam lahan kosong, dan cangkul tanah dekat air. */
     private void farm() {
         ServerLevel level = level();
+        equip("iron_hoe");
         if (plot == null) {
             plot = findPlot(p -> level.getBlockState(p).getBlock() instanceof CropBlock crop
                     && crop.isMaxAge(level.getBlockState(p)));
@@ -537,7 +574,7 @@ public class Companion {
         return true;
     }
 
-    /** Dimanja: kalau pemain lapar, Sora membawakan roti (paling sering 5 menit sekali). */
+    /** Kalau pemain lapar, Mei membawakan roti (paling sering 5 menit sekali). */
     private void spoil(MinecraftServer server, ServerPlayer player) {
         if (server.getTickCount() - fedTick < 6000 || player.getFoodData().getFoodLevel() >= 14
                 || body.level() != player.level() || body.distanceTo(player) > 8) return;
@@ -593,10 +630,13 @@ public class Companion {
         ItemStack tool = ItemStack.EMPTY;
         for (Item item : bag.keySet())
             if (bag.get(item) > 0 && new ItemStack(item).isCorrectToolForDrops(state)) tool = new ItemStack(item);
-        // alat bawaan di tangan ikut dipakai
-        Item own = role == Role.MINING ? Items.IRON_PICKAXE : role == Role.BAHAN ? Items.IRON_AXE : Items.IRON_HOE;
-        if (tool.isEmpty() && (new ItemStack(own).isCorrectToolForDrops(state)
-                || role == Role.BAHAN && state.is(BlockTags.LOGS))) tool = new ItemStack(own);
+        // pakai alat besi yang cocok dengan bloknya
+        String own = state.is(BlockTags.LOGS) ? "iron_axe"
+                : new ItemStack(Items.IRON_SHOVEL).isCorrectToolForDrops(state) ? "iron_shovel" : "iron_pickaxe";
+        equip(own);
+        if (tool.isEmpty() && (state.is(BlockTags.LOGS)
+                || new ItemStack(Planner.byName(own)).isCorrectToolForDrops(state)))
+            tool = new ItemStack(Planner.byName(own));
         // lama memukul tergantung kerasnya blok, mirip pemain
         int needed = Math.max(12, (int) (state.getDestroySpeed(level, ore) * (tool.isEmpty() ? 30 : 15)));
         if (++breaking % 5 == 1) {
@@ -660,6 +700,7 @@ public class Companion {
             return false;
         }
         walker.reset();
+        equip("iron_sword");
         hit(level, prey);
         if (prey.isAlive()) return false;
         collect(level, prey.position());
@@ -670,7 +711,7 @@ public class Companion {
     private void hit(ServerLevel level, LivingEntity enemy) {
         Walker.look(body, enemy.getEyePosition());
         if (level.getServer().getTickCount() % 12 != 0) return;
-        float damage = 4;
+        float damage = 8;
         for (Item item : bag.keySet())
             if (bag.get(item) > 0 && Planner.id(item).endsWith("_sword")) damage = 8;
         body.swing(InteractionHand.MAIN_HAND);
@@ -685,69 +726,39 @@ public class Companion {
     }
 
     public void tick(MinecraftServer server) {
+        ServerPlayer player = server.getPlayerList().getPlayer(owner);
+        if (player != null && body != null && !body.isRemoved()) chatter(server, player);
         behave(server);
         moveHat();
     }
 
     // potongan 3D: blok, x, y (dari puncak kepala), z, lebar, tinggi, panjang, goyangan
-    private Object[][] hatParts() {
-        return switch (role) {
-            case MINING -> new Object[][]{
-                    {"yellow_concrete", 0.000, -0.060, 0.000, 0.620, 0.060, 0.341, 0.0},
-                    {"yellow_concrete", 0.000, -0.058, 0.000, 0.341, 0.060, 0.620, 0.0},
-                    {"yellow_concrete", 0.000, -0.056, 0.000, 0.508, 0.060, 0.508, 0.0},
-                    {"yellow_concrete", 0.000, 0.000, 0.000, 0.520, 0.140, 0.286, 0.0},
-                    {"yellow_concrete", 0.000, 0.002, 0.000, 0.286, 0.140, 0.520, 0.0},
-                    {"yellow_concrete", 0.000, 0.004, 0.000, 0.426, 0.140, 0.426, 0.0},
-                    {"yellow_concrete", 0.000, 0.140, 0.000, 0.360, 0.080, 0.198, 0.0},
-                    {"yellow_concrete", 0.000, 0.142, 0.000, 0.198, 0.080, 0.360, 0.0},
-                    {"yellow_concrete", 0.000, 0.144, 0.000, 0.295, 0.080, 0.295, 0.0},
-                    {"orange_concrete", 0.000, 0.215, 0.000, 0.080, 0.030, 0.400, 0.0},
-                    {"iron_block", 0.000, 0.000, 0.300, 0.180, 0.130, 0.050, 0.0},
-                    {"sea_lantern", 0.000, 0.020, 0.330, 0.120, 0.090, 0.030, 0.0}};
-            case BAHAN -> new Object[][]{
-                    {"dark_oak_planks", 0.000, -0.050, 0.000, 0.900, 0.040, 0.495, 0.0},
-                    {"dark_oak_planks", 0.000, -0.048, 0.000, 0.495, 0.040, 0.900, 0.0},
-                    {"dark_oak_planks", 0.000, -0.046, 0.000, 0.738, 0.040, 0.738, 0.0},
-                    {"dark_oak_planks", 0.430, -0.010, 0.000, 0.070, 0.060, 0.500, 0.0},
-                    {"dark_oak_planks", -0.430, -0.010, 0.000, 0.070, 0.060, 0.500, 0.0},
-                    {"dark_oak_planks", 0.470, 0.040, 0.000, 0.050, 0.050, 0.340, 0.0},
-                    {"dark_oak_planks", -0.470, 0.040, 0.000, 0.050, 0.050, 0.340, 0.0},
-                    {"brown_terracotta", 0.000, -0.010, 0.000, 0.500, 0.200, 0.275, 0.0},
-                    {"brown_terracotta", 0.000, -0.008, 0.000, 0.275, 0.200, 0.500, 0.0},
-                    {"brown_terracotta", 0.000, -0.006, 0.000, 0.410, 0.200, 0.410, 0.0},
-                    {"brown_terracotta", 0.120, 0.190, 0.000, 0.170, 0.060, 0.400, 0.0},
-                    {"brown_terracotta", -0.120, 0.190, 0.000, 0.170, 0.060, 0.400, 0.0},
-                    {"red_concrete", 0.000, 0.020, 0.000, 0.520, 0.055, 0.286, 0.0},
-                    {"red_concrete", 0.000, 0.022, 0.000, 0.286, 0.055, 0.520, 0.0},
-                    {"red_concrete", 0.000, 0.024, 0.000, 0.426, 0.055, 0.426, 0.0},
-                    {"gold_block", 0.000, 0.020, 0.270, 0.080, 0.070, 0.030, 0.0}};
-            case TANI -> new Object[][]{
-                    {"bamboo_planks", 0.000, -0.070, 0.000, 1.040, 0.035, 0.572, 0.0},
-                    {"bamboo_planks", 0.000, -0.068, 0.000, 0.572, 0.035, 1.040, 0.0},
-                    {"bamboo_planks", 0.000, -0.066, 0.000, 0.853, 0.035, 0.853, 0.0},
-                    {"bamboo_mosaic", 0.000, -0.045, 0.000, 0.900, 0.035, 0.495, 0.0},
-                    {"bamboo_mosaic", 0.000, -0.043, 0.000, 0.495, 0.035, 0.900, 0.0},
-                    {"bamboo_mosaic", 0.000, -0.041, 0.000, 0.738, 0.035, 0.738, 0.0},
-                    {"bamboo_mosaic", 0.000, -0.010, 0.000, 0.540, 0.140, 0.297, 0.0},
-                    {"bamboo_mosaic", 0.000, -0.008, 0.000, 0.297, 0.140, 0.540, 0.0},
-                    {"bamboo_mosaic", 0.000, -0.006, 0.000, 0.443, 0.140, 0.443, 0.0},
-                    {"bamboo_mosaic", 0.000, 0.130, 0.000, 0.460, 0.070, 0.253, 0.0},
-                    {"bamboo_mosaic", 0.000, 0.132, 0.000, 0.253, 0.070, 0.460, 0.0},
-                    {"bamboo_mosaic", 0.000, 0.134, 0.000, 0.377, 0.070, 0.377, 0.0},
-                    {"bamboo_planks", 0.000, 0.190, 0.000, 0.320, 0.040, 0.176, 0.0},
-                    {"bamboo_planks", 0.000, 0.192, 0.000, 0.176, 0.040, 0.320, 0.0},
-                    {"bamboo_planks", 0.000, 0.194, 0.000, 0.262, 0.040, 0.262, 0.0},
-                    {"green_wool", 0.000, 0.000, 0.000, 0.565, 0.065, 0.311, 0.0},
-                    {"green_wool", 0.000, 0.002, 0.000, 0.311, 0.065, 0.565, 0.0},
-                    {"green_wool", 0.000, 0.004, 0.000, 0.463, 0.065, 0.463, 0.0},
-                    {"green_wool", 0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
-                    {"green_wool", -0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
-                    {"green_wool", 0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
-                    {"green_wool", -0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
-                    {"yellow_wool", 0.220, 0.020, 0.220, 0.090, 0.090, 0.090, 0.0},
-                    {"white_wool", 0.290, 0.020, 0.190, 0.070, 0.070, 0.070, 0.0}};
-        };
+    private Object[][] hatParts() { // topi jerami
+        return new Object[][]{
+                {"bamboo_planks", 0.000, -0.070, 0.000, 1.040, 0.035, 0.572, 0.0},
+                {"bamboo_planks", 0.000, -0.068, 0.000, 0.572, 0.035, 1.040, 0.0},
+                {"bamboo_planks", 0.000, -0.066, 0.000, 0.853, 0.035, 0.853, 0.0},
+                {"bamboo_mosaic", 0.000, -0.045, 0.000, 0.900, 0.035, 0.495, 0.0},
+                {"bamboo_mosaic", 0.000, -0.043, 0.000, 0.495, 0.035, 0.900, 0.0},
+                {"bamboo_mosaic", 0.000, -0.041, 0.000, 0.738, 0.035, 0.738, 0.0},
+                {"bamboo_mosaic", 0.000, -0.010, 0.000, 0.540, 0.140, 0.297, 0.0},
+                {"bamboo_mosaic", 0.000, -0.008, 0.000, 0.297, 0.140, 0.540, 0.0},
+                {"bamboo_mosaic", 0.000, -0.006, 0.000, 0.443, 0.140, 0.443, 0.0},
+                {"bamboo_mosaic", 0.000, 0.130, 0.000, 0.460, 0.070, 0.253, 0.0},
+                {"bamboo_mosaic", 0.000, 0.132, 0.000, 0.253, 0.070, 0.460, 0.0},
+                {"bamboo_mosaic", 0.000, 0.134, 0.000, 0.377, 0.070, 0.377, 0.0},
+                {"bamboo_planks", 0.000, 0.190, 0.000, 0.320, 0.040, 0.176, 0.0},
+                {"bamboo_planks", 0.000, 0.192, 0.000, 0.176, 0.040, 0.320, 0.0},
+                {"bamboo_planks", 0.000, 0.194, 0.000, 0.262, 0.040, 0.262, 0.0},
+                {"green_wool", 0.000, 0.000, 0.000, 0.565, 0.065, 0.311, 0.0},
+                {"green_wool", 0.000, 0.002, 0.000, 0.311, 0.065, 0.565, 0.0},
+                {"green_wool", 0.000, 0.004, 0.000, 0.463, 0.065, 0.463, 0.0},
+                {"green_wool", 0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
+                {"green_wool", -0.070, 0.000, -0.310, 0.130, 0.090, 0.060, 0.0},
+                {"green_wool", 0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
+                {"green_wool", -0.080, -0.260, -0.330, 0.070, 0.270, 0.030, 2.0},
+                {"yellow_wool", 0.220, 0.020, 0.220, 0.090, 0.090, 0.090, 0.0},
+                {"white_wool", 0.290, 0.020, 0.190, 0.070, 0.070, 0.070, 0.0}};
     }
 
     private void run(String command) {
@@ -769,11 +780,7 @@ public class Companion {
     /** Dipanggil satu tick setelah pemain memasang kasur bernama. */
     private void checkPlacedBed(ServerPlayer player) {
         ServerLevel level = (ServerLevel) player.level();
-        Block color = switch (role) {
-            case MINING -> Blocks.YELLOW_BED;
-            case BAHAN -> Blocks.BROWN_BED;
-            case TANI -> Blocks.GREEN_BED;
-        };
+        Block color = Blocks.PINK_BED;
         BlockPos found = Resources.nearest(level, placedNear, s -> s.is(color), Set.of());
         if (found != null && found.distSqr(placedNear) <= 9 && homeKey.contains("/" + level.dimension() + "/")) {
             BlockState state = level.getBlockState(found);
@@ -810,6 +817,7 @@ public class Companion {
         boolean wants = night && !stayUp && base == null && bed != null && homeKey.contains("/" + level.dimension() + "/");
         if (wants && level.isLoaded(bed) && !(level.getBlockState(bed).getBlock() instanceof BedBlock)) wants = false;
         if (!wants) {
+            sleepAt = 0;
             if (sleeping) wake();
             return false;
         }
@@ -819,6 +827,17 @@ public class Companion {
             walker.go(body, bed, 2);
             return true;
         }
+        if (sleepAt == 0) { // pamit dulu, baru rebahan
+            walker.reset();
+            ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
+            if (player != null) {
+                Walker.look(body, player.getEyePosition());
+                say(player, "Aku tidur dulu yah, sayang. Jangan begadang ya.");
+            }
+            sleepAt = age + 60;
+        }
+        if (age < sleepAt) return true;
+        sleepAt = 0;
         sleep(level);
         return true;
     }
@@ -870,11 +889,7 @@ public class Companion {
         run(String.format(java.util.Locale.ROOT, "particle minecraft:heart %.2f %.2f %.2f 0.3 0.2 0.3 0 7",
                 body.getX(), body.getY() + 2.3, body.getZ()));
         voice("pet");
-        say(player, switch (role) {
-            case MINING -> "H-hei! Jangan elus-elus... sebentar aja ya.";
-            case BAHAN -> "Hehe! Lagi, lagi!";
-            case TANI -> "M-malu... tapi makasih.";
-        });
+        say(player, "Ehehe... elus lagi dong.");
     }
 
     private void wearHat(ServerLevel level) {
@@ -965,13 +980,57 @@ public class Companion {
         }
     }
 
+    private static final String[] CHATS = {
+            "Sayang, udah makan belum?", "Lagi mikirin apa? Cerita dong.", "Aku seneng nemenin kamu.",
+            "Jangan lupa minum ya, sayang.", "Rumah kita enaknya ditambah apa lagi, ya?",
+            "Pemandangannya bagus ya di sini.", "Kalau capek istirahat dulu aja, nggak apa-apa."};
+
+    /** Tiap 2-4 menit Mei ngomong sendiri; sesekali ngajak cari bahan bareng. */
+    private void chatter(MinecraftServer server, ServerPlayer player) {
+        if (sleeping || config.initiativeMinutes <= 0 || ++idleTicks < nextChat) return;
+        idleTicks = 0;
+        nextChat = 2400 + random.nextInt(2400);
+        boolean free = wanted == null && !building && !delivering && hunting == null && farm == null
+                && ranch == null && base == null && !builder.busy();
+        if (free && random.nextInt(3) == 0) {
+            String[][] ideas = {{"batu", "cobblestone"}, {"kayu", "kayu"}, {"batubara", "coal"}};
+            String[] idea = ideas[random.nextInt(ideas.length)];
+            invite = idea[1];
+            inviteAge = age;
+            voice("halo");
+            say(player, "Sayang, cari " + idea[0] + " bareng yuk? Jawab 'Mei ayo' ya.");
+        } else if (config.hasAi()) {
+            hear(server, "(Pemain diam saja. Mulai obrolan singkat atas kemauanmu sendiri. action harus none.)", false);
+        } else {
+            say(player, CHATS[random.nextInt(CHATS.length)]);
+        }
+    }
+
+    /** Jawaban atas ajakan Mei. */
+    private boolean answerInvite(ServerPlayer player, String input) {
+        if (invite == null || age - inviteAge > 2400) return false;
+        String t = input.toLowerCase();
+        if (t.matches(".*\\b(gak|ga|nggak|enggak|males|nanti|jangan)\\b.*")) {
+            invite = null;
+            say(player, "Oke, lain kali aja ya.");
+            return true;
+        }
+        if (!t.matches(".*\\b(ayo|ayok|yuk|gas|oke|ok|boleh|iya)\\b.*")) return false;
+        String what = invite;
+        invite = null;
+        voice("ok");
+        say(player, "Asik! Ayo bareng.");
+        act(player, new Brain.Reply("", "craft", what + " 32"));
+        return true;
+    }
+
     private void behave(MinecraftServer server) {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
         walker.canDig = true;
         if (placedNear != null) checkPlacedBed(player);
         if (bedtime()) return;
-        if (role == Role.TANI) spoil(server, player);
+        spoil(server, player);
         if (base != null && defend()) return;
         walker.canDig = true;
 
@@ -985,6 +1044,10 @@ public class Companion {
             }
         }
 
+        if (delivering && wanted == null) {
+            deliver(player);
+            return;
+        }
         if (!paused && (wanted != null || building)) {
             work(player);
             return;
@@ -1029,24 +1092,10 @@ public class Companion {
         }
         if (mode == Mode.FOLLOW && body.level() == player.level()) {
             // tiap bot punya tempat sendiri di sekitar pemain supaya tidak menumpuk
-            BlockPos slot = switch (role) {
-                case MINING -> player.blockPosition().offset(-3, 0, -1);
-                case BAHAN -> player.blockPosition().offset(3, 0, -1);
-                case TANI -> player.blockPosition().offset(0, 0, 3);
-            };
+            BlockPos slot = player.blockPosition().offset(2, 0, 1);
             if (body.blockPosition().distSqr(slot) > 4
                     && walker.go(body, slot, 1.5) == Walker.Result.MOVING) return;
         }
         Walker.look(body, player.getEyePosition());
-
-        // pikiran sendiri: mulai ngobrol kalau lama sepi
-        if (!paused && config.initiativeMinutes > 0 && ++idleTicks >= config.initiativeMinutes * 1200) {
-            idleTicks = 0;
-            if (config.hasAi()) {
-                hear(server, "(Pemain diam saja. Mulai obrolan atau usulkan sesuatu atas kemauanmu sendiri. action harus none.)", false);
-            } else {
-                say(player, "Kamu nggak capek? Mau dibantu apa?");
-            }
-        }
     }
 }
