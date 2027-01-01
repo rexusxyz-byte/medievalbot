@@ -15,6 +15,7 @@ import net.minecraft.resources.Identifier;
 /** Mei digambar dengan model pemain (lengan ramping), lengkap dengan armor dan barang di tangan. */
 public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderState, PlayerModel> {
     private static final Identifier[] SKINS = {skin(""), skin("_blink"), skin("_happy")};
+    static final Identifier DEFAULT = SKINS[0];
 
     private final PlayerModel slimModel, wideModel;
 
@@ -36,6 +37,10 @@ public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderStat
         wideModel = new PlayerModel(context.bakeLayer(ModelLayers.PLAYER), false);
     }
 
+    private static Look look() {
+        return MeiScreen.preview != null ? MeiScreen.preview : Look.get();
+    }
+
     @Override
     public AvatarRenderState createRenderState() {
         return new State();
@@ -51,12 +56,12 @@ public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderStat
         state.showLeftSleeve = true;
         state.showRightSleeve = true;
         ((State) state).mood = mei.mood();
-        model = Look.get().slim ? slimModel : wideModel;
+        model = look().slim ? slimModel : wideModel;
     }
 
     @Override
     public Identifier getTextureLocation(AvatarRenderState state) {
-        Look look = Look.get();
+        Look look = look();
         Identifier own = look.skin.isEmpty() ? null : Skins.texture(look.skin);
         if (own != null) return own;
         return SKINS[Math.floorMod(((State) state).mood, SKINS.length)];
