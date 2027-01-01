@@ -68,6 +68,9 @@ public class Companion {
     private String shownMood = "";
     private String heldTool = "";
     private boolean fishing;
+    private Mob foe;                // monster yang sedang dikejar
+    private int chaseTicks;
+    private final Set<UUID> ignored = new HashSet<>();
     private String gearKey;
     private Vec3 glideTo;          // tujuan gerakan halus (naik/turun kasur)
     private int glideTicks;
@@ -197,6 +200,7 @@ public class Companion {
         walker.reset();
         unreachable.clear();
         claims.remove(this);
+        foe = null;
         wanted = null;
         building = false;
         hunting = null;
@@ -280,6 +284,7 @@ public class Companion {
             }
             case "guard" -> {
                 guarding = true;
+                mode = Mode.FOLLOW;
                 if (target[0].equals("base")) {
                     stopWork();
                     base = player.blockPosition();
@@ -585,20 +590,47 @@ public class Companion {
         bag.merge(seed, -1, Integer::sum);
     }
 
-    /** Lawan monster di sekitar base, lalu patroli. Tidak menggali. */
-    private boolean defend() {
+    /** Monster jahat yang boleh diserang. Yang diberi name tag tidak disentuh. */
+    private boolean hostile(Mob mob) {
+        if (mob == body || !mob.isAlive() || mob.hasCustomName() || !(mob instanceof Enemy)) return false;
+        String type = EntityType.getKey(mob.getType()).getPath();
+        // yang netral atau terlalu berbahaya jangan dipancing
+        return !type.equals("enderman") && !type.equals("zombified_piglin") && !type.equals("warden");
+    }
+
+    /** Lihat monster: datangi, baru tebas dari dekat. true = sedang bertarung. */
+    private boolean engage() {
         ServerLevel level = level();
-        if (level != baseLevel) return false;
+        int tick = level.getServer().getTickCount();
+        if (tick % 600 == 0) ignored.clear();
+        if (foe != null && (!hostile(foe) || foe.level() != level || body.distanceTo(foe) > 24)) foe = null;
+        if (foe == null) {
+            if (tick % 10 != 0) return false;
+            AABB area = base != null && level == baseLevel ? new AABB(base).inflate(24)
+                    : body.getBoundingBox().inflate(16, 6, 16);
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, area,
+                    m -> hostile(m) && !ignored.contains(m.getUUID()) && body.hasLineOfSight(m)))
+                if (foe == null || mob.distanceTo(body) < foe.distanceTo(body)) foe = mob;
+            if (foe == null) return false;
+            chaseTicks = 0;
+            voice("fight");
+        }
         walker.canDig = false;
-        Mob enemy = null;
-        for (Mob m : level.getEntitiesOfClass(Mob.class, new AABB(base).inflate(24),
-                m -> m != body && m instanceof Enemy && m.isAlive()))
-            if (enemy == null || m.distanceTo(body) < enemy.distanceTo(body)) enemy = m;
-        if (enemy == null) return false;
-        if (body.distanceTo(enemy) > 2.8) walker.go(body, enemy.blockPosition(), 2);
-        else {
-            hit(level, enemy);
-            if (!enemy.isAlive()) collect(level, enemy.position());
+        walker.pace = 0.32;
+        if (body.distanceTo(foe) > 2.8 || !body.hasLineOfSight(foe)) {
+            if (walker.go(body, foe.blockPosition(), 1.5) == Walker.Result.STUCK || ++chaseTicks > 200) {
+                ignored.add(foe.getUUID()); // tidak terjangkau, tinggalkan
+                foe = null;
+            }
+            return true;
+        }
+        chaseTicks = 0;
+        walker.reset();
+        equip("iron_sword");
+        hit(level, foe);
+        if (!foe.isAlive()) {
+            collect(level, foe.position());
+            foe = null;
         }
         return true;
     }
@@ -1161,18 +1193,8 @@ public class Companion {
         walker.pace = crouching ? 0.08 : runOrder || far ? 0.32 : 0.2;
         if (sulk(player)) return;
         spoil(server, player);
-        if (base != null && defend()) return;
+        if (engage()) return;
         walker.canDig = true;
-
-        if (guarding) {
-            for (Mob enemy : level().getEntitiesOfClass(Mob.class, body.getBoundingBox().inflate(6),
-                    m -> m != body && m instanceof Enemy && m.isAlive())) {
-                hit(level(), enemy);
-                if (!enemy.isAlive()) collect(level(), enemy.position());
-                if (body.distanceTo(enemy) <= 3) return;
-                break;
-            }
-        }
 
         if (delivering && wanted == null) {
             deliver(player);

@@ -9,6 +9,9 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 
@@ -48,13 +51,18 @@ public class Walker {
     private BlockPos openedDoor;
 
     private static boolean door(BlockState s) {
-        return s.is(BlockTags.WOODEN_DOORS);
+        return s.is(BlockTags.WOODEN_DOORS) || s.getBlock() instanceof FenceGateBlock; // pintu kayu & pintu pagar
     }
 
     private static void swingDoor(ServerLevel level, BlockPos pos, boolean open) {
         BlockState s = level.getBlockState(pos);
-        if (door(s) && s.getValue(DoorBlock.OPEN) != open)
-            ((DoorBlock) s.getBlock()).setOpen(null, level, s, pos, open);
+        if (s.getBlock() instanceof DoorBlock doorBlock && s.is(BlockTags.WOODEN_DOORS)) {
+            if (s.getValue(DoorBlock.OPEN) != open) doorBlock.setOpen(null, level, s, pos, open);
+        } else if (s.getBlock() instanceof FenceGateBlock && s.getValue(FenceGateBlock.OPEN) != open) {
+            level.setBlock(pos, s.setValue(FenceGateBlock.OPEN, open), 10);
+            level.playSound(null, pos, open ? SoundEvents.FENCE_GATE_OPEN : SoundEvents.FENCE_GATE_CLOSE,
+                    SoundSource.BLOCKS, 1.0f, 1.0f);
+        }
     }
 
     private static boolean open(ServerLevel level, BlockPos pos) {
@@ -73,6 +81,10 @@ public class Walker {
     }
 
     private static boolean floor(ServerLevel level, BlockPos feet) {
+        BlockState below = level.getBlockState(feet.below());
+        // jangan memanjat pagar atau tembok
+        if (below.is(BlockTags.FENCES) || below.is(BlockTags.WALLS) || below.getBlock() instanceof FenceGateBlock)
+            return false;
         return !open(level, feet.below()) || level.getFluidState(feet).is(FluidTags.WATER);
     }
 
