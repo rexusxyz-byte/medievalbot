@@ -51,6 +51,26 @@ public class Planner {
 
     static String id(Item item) { return BuiltInRegistries.ITEM.getKey(item).getPath(); }
 
+    private static final Map<String, String> LABELS = Map.ofEntries(Map.entry("cobblestone", "batu"),
+            Map.entry("stone", "batu halus"), Map.entry("sand", "pasir"), Map.entry("dirt", "tanah"),
+            Map.entry("coal", "batubara"), Map.entry("raw_iron", "besi mentah"), Map.entry("iron_ingot", "besi"),
+            Map.entry("raw_gold", "emas mentah"), Map.entry("gold_ingot", "emas"), Map.entry("raw_copper", "tembaga mentah"),
+            Map.entry("diamond", "berlian"), Map.entry("wheat", "gandum"), Map.entry("wheat_seeds", "bibit gandum"),
+            Map.entry("carrot", "wortel"), Map.entry("potato", "kentang"), Map.entry("bread", "roti"),
+            Map.entry("torch", "obor"), Map.entry("stick", "tongkat"), Map.entry("glass", "kaca"),
+            Map.entry("crafting_table", "meja crafting"), Map.entry("furnace", "tungku"), Map.entry("leather", "kulit"),
+            Map.entry("beef", "daging sapi"), Map.entry("porkchop", "daging babi"), Map.entry("chicken", "daging ayam"),
+            Map.entry("mutton", "daging domba"), Map.entry("cod", "ikan cod"), Map.entry("salmon", "ikan salmon"),
+            Map.entry("string", "benang"), Map.entry("bone", "tulang"), Map.entry("feather", "bulu"));
+
+    /** Nama yang enak dibaca di chat, misalnya oak_log jadi "kayu oak". */
+    static String label(Item item) {
+        String id = id(item);
+        if (id.endsWith("_log")) return "kayu " + id.replace("_log", "").replace('_', ' ');
+        if (id.endsWith("_planks")) return "papan " + id.replace("_planks", "").replace('_', ' ');
+        return LABELS.getOrDefault(id, id.replace('_', ' '));
+    }
+
     static Item byName(String name) {
         for (Item item : BuiltInRegistries.ITEM) if (id(item).equals(name)) return item;
         return null;
@@ -176,10 +196,10 @@ public class Planner {
     private Step plan(Item item, int count, Set<Item> seen) {
         if (item == null) return fail("aku nggak kenal barang itu");
         if (has(item) >= count) return null;
-        if (!seen.add(item) || seen.size() > 14) return fail("resepnya muter-muter di " + id(item));
+        if (!seen.add(item) || seen.size() > 14) return fail("resepnya muter-muter di " + label(item));
         Step natural = natural(item, count, seen);
         if (natural != null) return natural;
-        Step problem = fail("belum tahu cara dapat " + id(item));
+        Step problem = fail("belum tahu cara dapat " + label(item));
         for (Made made : recipes.getOrDefault(item, List.of())) {
             Step step = fromRecipe(item, count, made, new HashSet<>(seen));
             if (step != null && step.kind() != Kind.FAIL) return step;
@@ -199,12 +219,12 @@ public class Planner {
 
     private Step fromRecipe(Item item, int count, Made made, Set<Item> seen) {
         List<Ingredient> ingredients = made.recipe().placementInfo().ingredients();
-        if (ingredients.isEmpty()) return fail("resep " + id(item) + " khusus");
+        if (ingredients.isEmpty()) return fail("resep " + label(item) + " khusus");
         Map<Item, Integer> take = new HashMap<>();
         Map<Item, Integer> short_ = new HashMap<>();
         for (Ingredient ingredient : ingredients) {
             List<Item> options = options(ingredient);
-            if (options.isEmpty()) return fail("bahan " + id(item) + " tidak ada");
+            if (options.isEmpty()) return fail("bahan " + label(item) + " tidak ada");
             Item chosen = options.get(0);
             for (Item option : options)
                 if (has(option) > take.getOrDefault(option, 0)) { chosen = option; break; }

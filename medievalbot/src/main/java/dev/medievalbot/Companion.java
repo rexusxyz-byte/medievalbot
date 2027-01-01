@@ -37,6 +37,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.EnumMap;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -345,9 +347,9 @@ public class Companion {
     }
 
     private String describeBag() {
-        StringBuilder text = new StringBuilder("isi tas:");
-        bag.forEach((item, n) -> { if (n > 0) text.append(' ').append(Planner.id(item)).append('=').append(n); });
-        return text.toString();
+        List<String> items = new ArrayList<>();
+        bag.forEach((item, n) -> { if (n > 0) items.add(n + " " + Planner.label(item)); });
+        return items.isEmpty() ? "Tasku kosong" : "Isi tas: " + String.join(", ", items);
     }
 
     /** "setoran" = serahkan semua; "setoran batu" = batu saja (dicari dulu kalau belum punya). */
@@ -406,7 +408,7 @@ public class Companion {
 
     private void finished(ServerPlayer player) {
         voice("done");
-        say(player, "Sudah beres: " + Planner.id(wanted) + ".");
+        say(player, "Sudah beres: " + bag.getOrDefault(wanted, 0) + " " + Planner.label(wanted) + ".");
         wanted = null;
     }
 
@@ -499,7 +501,7 @@ public class Companion {
                 return false;
             }
         }
-        pause(player, "Nggak ada tempat buat naruh " + Planner.id(item) + ".");
+        pause(player, "Nggak ada tempat buat naruh " + Planner.label(item) + ".");
         return false;
     }
 
@@ -632,7 +634,7 @@ public class Companion {
                     && step.blocks().test(level.getBlockState(ore.below()))) ore = ore.below();
             workTicks = 0;
             if (ore == null) {
-                pause(player, "Nggak nemu " + Planner.id(step.item()) + " di sekitar.");
+                pause(player, "Nggak nemu " + Planner.label(step.item()) + " di sekitar.");
                 return;
             }
         }
@@ -703,6 +705,11 @@ public class Companion {
         return false;
     }
 
+    private static String mobLabel(String id) {
+        return Map.of("cow", "sapi", "pig", "babi", "sheep", "domba", "chicken", "ayam", "spider", "laba-laba",
+                "skeleton", "skeleton", "monster", "monster").getOrDefault(id, id.replace('_', ' '));
+    }
+
     private boolean matches(Mob mob, String name) {
         if (mob == body || !mob.isAlive() || mob.hasCustomName()) return false;
         if (name.equals("monster")) return mob instanceof Enemy;
@@ -717,14 +724,14 @@ public class Companion {
             for (Mob mob : level.getEntitiesOfClass(Mob.class, body.getBoundingBox().inflate(40), m -> matches(m, name)))
                 if (prey == null || mob.distanceTo(body) < prey.distanceTo(body)) prey = mob;
             if (prey == null) {
-                pause(player, "Nggak ada " + name + " di sekitar.");
+                pause(player, "Nggak ada " + mobLabel(name) + " di sekitar.");
                 return false;
             }
             voice("fight");
         }
         if (body.distanceTo(prey) > 2.8) {
             if (walker.go(body, prey.blockPosition(), 2) == Walker.Result.STUCK) {
-                pause(player, "Aku nggak bisa nyampe ke " + name + ".");
+                pause(player, "Aku nggak bisa nyampe ke " + mobLabel(name) + ".");
                 prey = null;
             }
             return false;
@@ -1136,7 +1143,7 @@ public class Companion {
         for (ItemStack catched : level.getServer().reloadableRegistries()
                 .getLootTable(BuiltInLootTables.FISHING).getRandomItems(params)) {
             bag.merge(catched.getItem(), catched.getCount(), Integer::sum);
-            say(player, "Dapet " + Planner.id(catched.getItem()) + "!");
+            say(player, "Dapet " + Planner.label(catched.getItem()) + "!");
         }
     }
 
@@ -1177,7 +1184,7 @@ public class Companion {
         }
         if (!paused && hunting != null) {
             if (fight(player, hunting)) {
-                say(player, "Satu " + hunting + " tumbang.");
+                say(player, "Satu " + mobLabel(hunting) + " tumbang.");
                 hunting = null;
             }
             return;
