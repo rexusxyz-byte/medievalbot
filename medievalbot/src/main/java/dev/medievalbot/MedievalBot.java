@@ -68,7 +68,6 @@ public class MedievalBot implements ModInitializer {
             Companion bot = new Companion(config, owner, role, bags.computeIfAbsent(owner, k -> new HashMap<>()));
             team.put(role, bot);
             bot.spawn(player);
-            bot.voice("halo");
             bot.say(player, "Halo sayang, aku Mei.");
         }
     }

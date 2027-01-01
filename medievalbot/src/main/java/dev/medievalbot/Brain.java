@@ -142,7 +142,7 @@ public class Brain {
         if (has(t, "tidur")) return new Reply("Hoaam, iya.", "sleep", "");
         if (has(t, "berhenti|stop")) return new Reply("Oke, udahan.", "stop", "");
         if (has(t, "jaga|jagain")) return new Reply("Santai, aku jagain.", "guard", has(t, "base|rumah|markas") ? "base" : "");
-        if (has(t, "tani|bertani|kebun|panen")) return new Reply("Gas, ke kebun~", "farm", "");
+        if (has(t, "tani|bertani|kebun|panen|memanen|panenin|tanam|nanam|menanam|tanamin|bercocok")) return new Reply("Gas, ke kebun~", "farm", "");
         if (has(t, "ternak|hewan")) return new Reply("Siap, kasih makan dulu.", "ranch", "");
         if (has(t, "bongkar|undo")) return new Reply("Yah, dibongkar? Oke deh.", "undo", "");
         if (has(t, "lanjut|lanjutin")) return new Reply("Oke, lanjut!", "resume", "");

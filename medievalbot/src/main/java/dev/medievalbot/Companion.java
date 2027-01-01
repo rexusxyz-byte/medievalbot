@@ -68,6 +68,10 @@ public class Companion {
     private String shownMood = "";
     private String heldTool = "";
     private boolean fishing;
+    private boolean following;
+    private Vec3 glance;
+    private int glanceUntil;
+    private boolean farmIdle;
     private Mob foe;                // monster yang sedang dikejar
     private int chaseTicks;
     private final Set<UUID> ignored = new HashSet<>();
@@ -178,18 +182,6 @@ public class Companion {
         body = null;
     }
 
-    /** Putar suara dari posisi bot: halo, ok, done, no, fight. */
-    public void voice(String key) {
-        if (body == null || body.isRemoved()) return;
-        ServerLevel level = level();
-        MinecraftServer server = level.getServer();
-        String command = String.format(java.util.Locale.ROOT,
-                "playsound medievalbot:%s.%s neutral @a %.2f %.2f %.2f 1 1",
-                role.skin, key, body.getX(), body.getY(), body.getZ());
-        server.getCommands().performPrefixedCommand(
-                server.createCommandSourceStack().withLevel(level).withSuppressedOutput(), command);
-    }
-
     public void say(ServerPlayer player, String text) {
         player.sendSystemMessage(Component.literal("<" + role.displayName + "> "
                 + text));
@@ -263,7 +255,6 @@ public class Companion {
 
     private void act(ServerPlayer player, Brain.Reply reply) {
         String[] target = reply.structure().trim().toLowerCase().split("\\s+");
-        if (!reply.action().equals("none")) voice("ok");
         if (sleeping && !reply.action().equals("none") && !reply.action().equals("sleep")) wake();
         if (!reply.action().equals("none") && !reply.action().equals("sleep") && !reply.action().equals("bed")) stayUp = true;
         switch (reply.action()) {
@@ -404,7 +395,6 @@ public class Companion {
     }
 
     private void pause(ServerPlayer player, String why) {
-        voice("no");
         say(player, why + " Bilang 'lanjut' aja kalau mau diterusin.");
         paused = true;
         step = null;
@@ -412,7 +402,6 @@ public class Companion {
     }
 
     private void finished(ServerPlayer player) {
-        voice("done");
         say(player, "Beres! Dapet " + bag.getOrDefault(wanted, 0) + " " + Planner.label(wanted) + ".");
         wanted = null;
     }
@@ -542,6 +531,9 @@ public class Companion {
         if (plot == null) {
             plot = findPlot(p -> level.getBlockState(p).getBlock() instanceof CropBlock crop
                     && crop.isMaxAge(level.getBlockState(p)));
+            if (plot == null) // tebu paling bawah disisakan; labu dan semangka dipanen
+                plot = findPlot(p -> level.getBlockState(p).is(Blocks.PUMPKIN) || level.getBlockState(p).is(Blocks.MELON)
+                        || level.getBlockState(p).is(Blocks.SUGAR_CANE) && level.getBlockState(p.below()).is(Blocks.SUGAR_CANE));
             if (plot == null && seed() != null)
                 plot = findPlot(p -> level.getBlockState(p).is(Blocks.FARMLAND) && level.getBlockState(p.above()).isAir());
             if (plot == null && hasHoe())
@@ -552,9 +544,15 @@ public class Companion {
                 // siapkan alat dan bibit; selain itu tunggu tanaman tumbuh
                 if (!hasHoe()) { wanted = Items.WOODEN_HOE; wantedCount = 1; }
                 else if (seed() == null) { wanted = Items.WHEAT_SEEDS; wantedCount = 4; }
+                else if (!farmIdle) {
+                    ServerPlayer player = level.getServer().getPlayerList().getPlayer(owner);
+                    if (player != null) say(player, "Kebunnya udah beres, tinggal nunggu tumbuh~");
+                    farmIdle = true;
+                }
                 return;
             }
         }
+        farmIdle = false;
         if (body.blockPosition().distSqr(plot) > 9) {
             if (walker.go(body, plot, 2) == Walker.Result.STUCK || ++workTicks > 400) {
                 unreachable.add(plot);
@@ -567,7 +565,11 @@ public class Companion {
         if (++workTicks % 15 != 0) return;
         body.swing(InteractionHand.MAIN_HAND);
         BlockState state = level.getBlockState(plot);
-        if (state.getBlock() instanceof CropBlock crop && crop.isMaxAge(state)) {
+        if (state.is(Blocks.PUMPKIN) || state.is(Blocks.MELON) || state.is(Blocks.SUGAR_CANE)) {
+            for (ItemStack drop : Block.getDrops(state, level, plot, null, body, ItemStack.EMPTY))
+                bag.merge(drop.getItem(), drop.getCount(), Integer::sum);
+            level.destroyBlock(plot, false);
+        } else if (state.getBlock() instanceof CropBlock crop && crop.isMaxAge(state)) {
             for (ItemStack drop : Block.getDrops(state, level, plot, null, body, ItemStack.EMPTY))
                 bag.merge(drop.getItem(), drop.getCount(), Integer::sum);
             level.destroyBlock(plot, false);
@@ -613,10 +615,9 @@ public class Companion {
                 if (foe == null || mob.distanceTo(body) < foe.distanceTo(body)) foe = mob;
             if (foe == null) return false;
             chaseTicks = 0;
-            voice("fight");
         }
         walker.canDig = false;
-        walker.pace = 0.32;
+        walker.pace = 0.28;
         if (body.distanceTo(foe) > 2.8 || !body.hasLineOfSight(foe)) {
             if (walker.go(body, foe.blockPosition(), 1.5) == Walker.Result.STUCK || ++chaseTicks > 200) {
                 ignored.add(foe.getUUID()); // tidak terjangkau, tinggalkan
@@ -759,7 +760,6 @@ public class Companion {
                 pause(player, "Nggak ada " + mobLabel(name) + " di sekitar.");
                 return false;
             }
-            voice("fight");
         }
         if (body.distanceTo(prey) > 2.8) {
             if (walker.go(body, prey.blockPosition(), 2) == Walker.Result.STUCK) {
@@ -828,7 +828,6 @@ public class Companion {
             bed = state.getValue(BedBlock.PART) == BedPart.HEAD ? found : found.relative(state.getValue(BedBlock.FACING));
             Homes.set(homeKey, bed);
             stayUp = false;
-            voice("ok");
             say(player, "Ih, kasur baru buat aku? Makasih~");
         }
         placedNear = null;
@@ -836,6 +835,13 @@ public class Companion {
 
     /** Klik kanan sambil pegang armor atau tameng. false = bukan barang yang bisa dipakai. */
     public boolean equipGear(ServerPlayer player, ItemStack held) {
+        // dikasih bibit: masuk tas buat ditanam
+        if (held.is(Items.WHEAT_SEEDS) || held.is(Items.CARROT) || held.is(Items.POTATO) || held.is(Items.BEETROOT_SEEDS)) {
+            bag.merge(held.getItem(), held.getCount(), Integer::sum);
+            held.setCount(0);
+            say(player, "Bibitnya aku simpen ya, ntar aku tanam.");
+            return true;
+        }
         var equippable = held.get(DataComponents.EQUIPPABLE);
         EquipmentSlot slot = held.is(Items.SHIELD) ? EquipmentSlot.OFFHAND
                 : equippable == null ? null : equippable.slot();
@@ -846,7 +852,6 @@ public class Companion {
         Gear.save(gearKey, level(), body);
         face("_happy");
         petAge = age;
-        voice("ok");
         say(player, "Buat aku? Ihh makasih, sayang!");
         return true;
     }
@@ -976,7 +981,6 @@ public class Companion {
         face("_happy");
         run(String.format(java.util.Locale.ROOT, "particle minecraft:heart %.2f %.2f %.2f 0.3 0.2 0.3 0 7",
                 body.getX(), body.getY() + 2.3, body.getZ()));
-        voice("pet");
         say(player, "Ehehe... lagi dong~");
     }
 
@@ -994,7 +998,7 @@ public class Companion {
         boolean walking = body.position().distanceToSqr(lastPos) > 0.0004;
         lastPos = body.position();
         // ekspresi: senyum setelah dielus, sesekali berkedip
-        if (!sleeping && glideTicks == 0) {
+        if (!sleeping && glideTicks == 0 && walker.movedTick != level().getGameTime()) {
             ServerLevel level = level();
             BlockPos below = BlockPos.containing(body.getX(), body.getY() - 0.05, body.getZ());
             if (level.getBlockState(below).getCollisionShape(level, below).isEmpty()
@@ -1061,7 +1065,6 @@ public class Companion {
             String[] idea = ideas[random.nextInt(ideas.length)];
             invite = idea[1];
             inviteAge = age;
-            voice("halo");
             say(player, "Sayang, cari " + idea[0] + " bareng yuk? Jawab 'Mei ayo' ya.");
         } else if (config.hasAi()) {
             hear(server, "(Pemain diam saja. Mulai obrolan singkat atas kemauanmu sendiri. action harus none.)", false);
@@ -1082,7 +1085,6 @@ public class Companion {
         if (!t.matches(".*\\b(ayo|ayok|yuk|gas|oke|ok|boleh|iya)\\b.*")) return false;
         String what = invite;
         invite = null;
-        voice("ok");
         say(player, "Asiik, gas bareng!");
         act(player, new Brain.Reply("", "craft", what + " 32"));
         return true;
@@ -1093,7 +1095,6 @@ public class Companion {
         if (sleeping) { say(player, "Hmm... apa sih, ngantuk tau."); return; }
         if (angry > 0) return;
         angry = 120;
-        voice("fight");
         say(player, "Ih, nyebelin banget! Sini kamu!");
     }
 
@@ -1101,7 +1102,7 @@ public class Companion {
         if (angry <= 0 || body.level() != player.level()) return false;
         angry--;
         if (body.distanceTo(player) > 2.5) {
-            walker.pace = 0.32;
+            walker.pace = 0.28;
             walker.go(body, player.blockPosition(), 2);
             return true;
         }
@@ -1190,7 +1191,7 @@ public class Companion {
         }
         updatePose(player);
         boolean far = mode == Mode.FOLLOW && body.level() == player.level() && body.distanceTo(player) > 8;
-        walker.pace = crouching ? 0.08 : runOrder || far ? 0.32 : 0.2;
+        walker.pace = crouching ? 0.08 : runOrder || far ? 0.28 : 0.21;
         if (sulk(player)) return;
         spoil(server, player);
         if (engage()) return;
@@ -1232,7 +1233,6 @@ public class Companion {
                     body.swing(InteractionHand.MAIN_HAND);
                 }
                 if (!builder.busy()) {
-                    voice("done");
                     say(player, "Jadi deh! Gimana, bagus nggak?");
                 }
             }
@@ -1247,11 +1247,19 @@ public class Companion {
             return;
         }
         if (mode == Mode.FOLLOW && body.level() == player.level()) {
-            // tiap bot punya tempat sendiri di sekitar pemain supaya tidak menumpuk
-            BlockPos slot = player.blockPosition().offset(2, 0, 1);
-            if (body.blockPosition().distSqr(slot) > 4
-                    && walker.go(body, slot, 1.5) == Walker.Result.MOVING) return;
+            // mulai jalan kalau agak jauh, berhenti santai kalau sudah dekat
+            double distance = body.distanceTo(player);
+            if (distance > 4.5) following = true;
+            if (distance < 2.5) following = false;
+            if (following && walker.go(body, player.blockPosition(), 2) == Walker.Result.MOVING) return;
+            following = false;
         }
-        Walker.look(body, player.getEyePosition());
+        // kadang celingukan, tidak terus menatap
+        if (glance == null && random.nextInt(140) == 0) {
+            glance = body.getEyePosition().add(random.nextInt(9) - 4, random.nextInt(3) - 1, random.nextInt(9) - 4);
+            glanceUntil = age + 30 + random.nextInt(40);
+        }
+        if (glance != null && age > glanceUntil) glance = null;
+        Walker.look(body, glance != null ? glance : player.getEyePosition());
     }
 }
