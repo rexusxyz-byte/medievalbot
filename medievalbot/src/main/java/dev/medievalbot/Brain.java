@@ -20,6 +20,7 @@ public class Brain {
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final Deque<JsonObject> history = new ArrayDeque<>();
 
+    private static final String BACKUP_MODEL = "gemini-flash-lite-latest";
     private final Role role;
 
     public Brain(Config config, Role role) {
@@ -67,7 +68,7 @@ public class Brain {
         HttpRequest.Builder request;
         try {
             request = HttpRequest.newBuilder(URI.create(config.apiUrl))
-                    .timeout(Duration.ofSeconds(45))
+                    .timeout(Duration.ofSeconds(20))
                     .header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(body.toString()));
             if (!config.apiKey.isBlank()) request.header("Authorization", "Bearer " + config.apiKey);
@@ -75,7 +76,16 @@ public class Brain {
             return CompletableFuture.completedFuture(new Reply("apiUrl atau apiKey di config salah.", "none", ""));
         }
 
-        return http.sendAsync(request.build(), HttpResponse.BodyHandlers.ofString())
+        // model utama penuh atau lambat = coba sekali lagi pakai model yang lebih ringan
+        HttpRequest first = request.build();
+        if (config.apiUrl.contains("googleapis.com")) body.addProperty("model", BACKUP_MODEL);
+        HttpRequest second = request.POST(HttpRequest.BodyPublishers.ofString(body.toString())).build();
+        var handler = HttpResponse.BodyHandlers.ofString();
+        return http.sendAsync(first, handler)
+                .handle((response, error) -> error != null || response.statusCode() >= 500 || response.statusCode() == 429
+                        ? http.sendAsync(second, handler)
+                        : CompletableFuture.completedFuture(response))
+                .thenCompose(next -> next)
                 .thenApply(response -> {
                     if (response.statusCode() != 200) {
                         String detail = response.body().replaceAll("(?s).*?\"message\"\\s*:\\s*\"([^\"]*)\".*", "$1");
