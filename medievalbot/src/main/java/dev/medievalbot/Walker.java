@@ -145,6 +145,10 @@ public class Walker {
         return result;
     }
 
+    private static boolean walkable(ServerLevel level, BlockPos pos) {
+        return !door(level.getBlockState(pos)) && open(level, pos) && open(level, pos.above()) && floor(level, pos);
+    }
+
     public Result go(LivingEntity entity, BlockPos target, double reach) {
         Mob body = (Mob) entity;
         ServerLevel level = (ServerLevel) body.level();
