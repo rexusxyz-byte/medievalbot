@@ -45,7 +45,7 @@ public class Brain {
 
         String system = "Namamu " + role.displayName + ", karakter di Minecraft. " + role.persona()
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
-                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|ranch|hit|bed|sleep|resume|stop|undo\","
+                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|ranch|fish|crouch|stand|run|walk|hit|bed|sleep|resume|stop|undo\","
                 + "\"structure\":\"rumah|menara|sumur|tembok|pasar (build), atau id item Minecraft + jumlah seperti \\\"iron_pickaxe 1\\\" (gather/craft), atau id mob seperti \\\"cow\\\" (attack)\"}. "
                 + "Untuk guard base isi structure dengan base. Untuk bertani pakai farm. "
                 + "Action ranch untuk urus ternak; hit untuk memukul pemain (structure = nama pemain atau aku). "
@@ -117,6 +117,11 @@ public class Brain {
             String[] found = item(t);
             return new Reply("Siap sayang.", "give", found == null ? "" : found[0] + " " + found[1]);
         }
+        if (has(t, "mancing|pancing|mancingin") || t.contains(" cari ikan ")) return new Reply("Oke, aku mancing.", "fish", "");
+        if (has(t, "jongkok|nunduk")) return new Reply("Gini?", "crouch", "");
+        if (has(t, "berdiri")) return new Reply("Oke.", "stand", "");
+        if (has(t, "lari|lariin")) return new Reply("Ayo balapan!", "run", "");
+        if (has(t, "jalan aja|pelan")) return new Reply("Oke, santai.", "walk", "");
         if (has(t, "kasur|kasurmu")) return new Reply("Oke.", "bed", "");
         if (has(t, "tidur")) return new Reply("Iya.", "sleep", "");
         if (has(t, "berhenti|stop")) return new Reply("Oke, berhenti.", "stop", "");

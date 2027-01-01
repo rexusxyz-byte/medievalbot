@@ -4,6 +4,8 @@ Sebut "Mei" di chat. Kata kerjanya boleh di mana saja:
   setoran (semua) | setoran batu | setoran kayu 1 stack
   cari batu | cari kayu 1 stack | craft iron pickaxe | ikut | tunggu | berhenti
   bertani | ternak | jaga base | serang zombie | bangun rumah | tidur
+  mancing | jongkok | berdiri | lari | jalan aja
+Pukul atau ejek dia = dia kesel dan membalas pelan.
 Tiap 2-4 menit dia ngomong sendiri; kalau diajak cari bahan, jawab "Mei ayo".
 Klik kanan dengan tangan kosong = elus.
 

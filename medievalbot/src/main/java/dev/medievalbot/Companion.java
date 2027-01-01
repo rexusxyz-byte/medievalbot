@@ -9,7 +9,12 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.level.storage.loot.BuiltInLootTables;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -62,6 +67,13 @@ public class Companion {
     private BlockPos ranch;
     private String shownMood = "";
     private String heldTool = "";
+    private boolean fishing;
+    private BlockPos water;
+    private int biteAt;
+    private boolean crouchOrder;
+    private boolean runOrder;
+    private boolean crouching;
+    private int angry;             // sisa tick lagi kesel
     private boolean delivering;
     private Item deliverItem;
     private String invite;
@@ -194,6 +206,10 @@ public class Companion {
         workTicks = 0;
         delivering = false;
         invite = null;
+        if (fishing) equip("iron_pickaxe");
+        fishing = false;
+        water = null;
+        biteAt = 0;
         farm = null;
         plot = null;
         ranch = null;
@@ -211,6 +227,10 @@ public class Companion {
             return;
         }
         boolean spontaneous = input.startsWith("(");
+        if (!spontaneous && input.toLowerCase().matches("(?s).*\\b(jelek|bodoh|bego|nyebelin|berisik)\\b.*")) {
+            annoy(player);
+            return;
+        }
         if (!spontaneous && answerInvite(player, input)) return;
         // perintah yang jelas langsung dikerjakan, walau ada kata tambahan
         Brain.Reply order = spontaneous ? null : Brain.command(input);
@@ -243,8 +263,13 @@ public class Companion {
             case "follow" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
             case "come" -> { stopWork(); base = null; mode = Mode.FOLLOW; }
             case "stay" -> { stopWork(); base = null; mode = Mode.STAY; }
-            case "stop" -> { stopWork(); base = null; guarding = false; mode = Mode.STAY; }
+            case "stop" -> { stopWork(); crouchOrder = false; runOrder = false; base = null; guarding = false; mode = Mode.STAY; }
             case "bed" -> claimBed(player);
+            case "fish" -> { stopWork(); base = null; fishing = true; }
+            case "crouch" -> crouchOrder = true;
+            case "stand" -> crouchOrder = false;
+            case "run" -> { runOrder = true; mode = Mode.FOLLOW; }
+            case "walk" -> runOrder = false;
             case "sleep" -> {
                 stayUp = false;
                 if (bed == null) say(player, "Aku belum punya kasur. Dekatkan aku ke kasur, lalu bilang 'ini kasurmu'.");
@@ -940,7 +965,7 @@ public class Companion {
         Object[][] parts = hatParts();
         for (int i = 0; i < hat.size() && i < parts.length; i++) {
             double sway = (double) parts[i][7];
-            hat.get(i).snapTo(body.getX() + (rightX * side - frontX * back) * sway, body.getY() + NECK,
+            hat.get(i).snapTo(body.getX() + (rightX * side - frontX * back) * sway, body.getY() + NECK - (crouching ? 0.3 : 0),
                     body.getZ() + (rightZ * side - frontZ * back) * sway, body.getYHeadRot(), body.getXRot());
         }
     }
@@ -991,7 +1016,7 @@ public class Companion {
         idleTicks = 0;
         nextChat = 2400 + random.nextInt(2400);
         boolean free = wanted == null && !building && !delivering && hunting == null && farm == null
-                && ranch == null && base == null && !builder.busy();
+                && ranch == null && !fishing && base == null && !builder.busy();
         if (free && random.nextInt(3) == 0) {
             String[][] ideas = {{"batu", "cobblestone"}, {"kayu", "kayu"}, {"batubara", "coal"}};
             String[] idea = ideas[random.nextInt(ideas.length)];
@@ -1024,12 +1049,110 @@ public class Companion {
         return true;
     }
 
+    /** Dipukul atau diejek: dia kesel lalu membalas pelan. */
+    public void annoy(ServerPlayer player) {
+        if (sleeping) { say(player, "Hmm... jangan ganggu, aku ngantuk."); return; }
+        if (angry > 0) return;
+        angry = 120;
+        voice("fight");
+        say(player, "Ih, nyebelin! Sini kamu!");
+    }
+
+    private boolean sulk(ServerPlayer player) {
+        if (angry <= 0 || body.level() != player.level()) return false;
+        angry--;
+        if (body.distanceTo(player) > 2.5) {
+            walker.pace = 0.32;
+            walker.go(body, player.blockPosition(), 2);
+            return true;
+        }
+        Walker.look(body, player.getEyePosition());
+        body.swing(InteractionHand.MAIN_HAND);
+        if (player.getHealth() > 4) // cuma jitakan, tidak pernah mematikan
+            player.hurtServer(level(), level().damageSources().mobAttack(body), 2.0f);
+        say(player, "Rasain! Udah, aku nggak marah lagi.");
+        angry = 0;
+        return true;
+    }
+
+    private void updatePose(ServerPlayer player) {
+        // jongkok kalau disuruh, atau ikut-ikutan saat pemain jongkok di dekatnya
+        boolean wants = crouchOrder || (player.isShiftKeyDown() && body.distanceTo(player) < 5);
+        if (wants == crouching) return;
+        crouching = wants;
+        run("data merge entity " + body.getUUID() + " {pose:\"" + (wants ? "crouching" : "standing") + "\"}");
+    }
+
+    private BlockPos findWater() {
+        ServerLevel level = level();
+        BlockPos center = body.blockPosition(), best = null;
+        for (BlockPos p : BlockPos.betweenClosed(center.offset(-20, -6, -20), center.offset(20, 3, 20)))
+            if (!unreachable.contains(p) && level.getFluidState(p).is(FluidTags.WATER) && level.getFluidState(p).isSource()
+                    && level.getBlockState(p.above()).isAir() && (best == null || p.distSqr(center) < best.distSqr(center)))
+                best = p.immutable();
+        return best;
+    }
+
+    /** Mancing pakai tabel hasil pancingan asli game. */
+    private void fish(ServerPlayer player) {
+        ServerLevel level = level();
+        walker.canDig = false;
+        if (water == null) {
+            water = findWater();
+            biteAt = 0;
+            workTicks = 0;
+            if (water == null) {
+                say(player, "Nggak ada air di sekitar sini, sayang.");
+                fishing = false;
+                return;
+            }
+        }
+        if (body.position().distanceTo(Vec3.atCenterOf(water)) > 4.5) {
+            if (walker.go(body, water, 3) == Walker.Result.STUCK || ++workTicks > 400) {
+                unreachable.add(water);
+                water = null;
+            }
+            return;
+        }
+        walker.reset();
+        equip("fishing_rod");
+        Walker.look(body, Vec3.atCenterOf(water));
+        String spot = String.format(java.util.Locale.ROOT, "%.2f %.2f %.2f",
+                water.getX() + 0.5, water.getY() + 1.0, water.getZ() + 0.5);
+        if (biteAt == 0) {
+            body.swing(InteractionHand.MAIN_HAND);
+            biteAt = age + 100 + random.nextInt(200);
+        }
+        if (age % 10 == 0) run("particle minecraft:fishing " + spot + " 0.1 0 0.1 0.01 3");
+        if (age < biteAt) return;
+        biteAt = 0;
+        body.swing(InteractionHand.MAIN_HAND);
+        run("particle minecraft:splash " + spot + " 0.2 0 0.2 0.1 20");
+        level.playSound(null, water, SoundEvents.FISHING_BOBBER_SPLASH, SoundSource.NEUTRAL, 0.6f, 1.0f);
+        LootParams params = new LootParams.Builder(level)
+                .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(water))
+                .withParameter(LootContextParams.TOOL, new ItemStack(Items.FISHING_ROD))
+                .create(LootContextParamSets.FISHING);
+        for (ItemStack catched : level.getServer().reloadableRegistries()
+                .getLootTable(BuiltInLootTables.FISHING).getRandomItems(params)) {
+            bag.merge(catched.getItem(), catched.getCount(), Integer::sum);
+            say(player, "Dapet " + Planner.id(catched.getItem()) + "!");
+        }
+    }
+
     private void behave(MinecraftServer server) {
         ServerPlayer player = server.getPlayerList().getPlayer(owner);
         if (player == null || body == null || body.isRemoved()) return;
         walker.canDig = true;
         if (placedNear != null) checkPlacedBed(player);
-        if (bedtime()) return;
+        if (bedtime()) {
+            crouching = false;
+            return;
+        }
+        updatePose(player);
+        boolean far = mode == Mode.FOLLOW && body.level() == player.level() && body.distanceTo(player) > 8;
+        walker.pace = crouching ? 0.08 : runOrder || far ? 0.32 : 0.2;
+        if (sulk(player)) return;
         spoil(server, player);
         if (base != null && defend()) return;
         walker.canDig = true;
@@ -1057,6 +1180,10 @@ public class Companion {
                 say(player, "Satu " + hunting + " tumbang.");
                 hunting = null;
             }
+            return;
+        }
+        if (!paused && fishing) {
+            fish(player);
             return;
         }
         if (!paused && ranch != null) {

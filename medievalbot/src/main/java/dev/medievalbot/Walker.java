@@ -31,6 +31,7 @@ public class Walker {
     private int digTicks;
     private int age;
 
+    public double pace = 0.2;      // blok per tick: jalan 0.2, lari 0.32
     public boolean canDig = true; // dimatikan saat jaga base supaya base tidak rusak
 
     public void reset() {
@@ -159,7 +160,7 @@ public class Walker {
         double dz = next.getZ() + 0.5 - body.getZ();
         double dy = next.getY() - body.getY();
         double flat = Math.sqrt(dx * dx + dz * dz);
-        double speed = Math.min(0.24, flat);
+        double speed = Math.min(pace, flat);
         double x = body.getX() + (flat > 0 ? dx / flat * speed : 0);
         double z = body.getZ() + (flat > 0 ? dz / flat * speed : 0);
         // naik: lompat dulu; turun: maju dulu baru jatuh

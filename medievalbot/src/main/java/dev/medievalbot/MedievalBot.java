@@ -5,6 +5,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.event.player.AttackEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.message.v1.ServerMessageEvents;
@@ -124,6 +125,15 @@ public class MedievalBot implements ModInitializer {
             for (Role role : Role.values())
                 if (held.equals("Kasur " + role.displayName) && team.containsKey(role))
                     team.get(role).expectBed(hit.getBlockPos());
+            return InteractionResult.PASS;
+        });
+
+        // dipukul pemain = dia kesel
+        AttackEntityCallback.EVENT.register((player, world, hand, entity, hit) -> {
+            Map<Role, Companion> team = teams.get(player.getUUID());
+            if (!world.isClientSide() && team != null && player instanceof ServerPlayer serverPlayer)
+                for (Companion bot : team.values())
+                    if (bot.is(entity)) bot.annoy(serverPlayer);
             return InteractionResult.PASS;
         });
 
