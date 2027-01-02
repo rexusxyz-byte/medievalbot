@@ -47,11 +47,12 @@ public class Brain {
 
         String system = "Namamu " + Look.get().name + ", karakter di Minecraft. " + role.persona()
                 + " Balas dalam bahasa pemain, maksimal 2 kalimat. Situasi sekarang: " + situation
-                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|ranch|unequip|fish|crouch|stand|run|walk|hit|bed|sleep|resume|stop|undo\","
+                + " Jawab HANYA JSON: {\"say\":\"...\",\"action\":\"none|follow|stay|come|build|gather|craft|attack|give|bag|guard|farm|ranch|unequip|fish|crouch|stand|run|walk|hit|bed|sleep|resume|stop|undo|trade\","
                 + "\"structure\":\"rumah|menara|sumur|tembok|pasar (build), atau id item Minecraft + jumlah seperti \\\"iron_pickaxe 1\\\" (gather/craft), atau id mob seperti \\\"cow\\\" (attack)\"}. "
                 + "Untuk guard base isi structure dengan base. Untuk bertani pakai farm. "
                 + "Action ranch untuk urus ternak; hit untuk memukul pemain (structure = nama pemain atau aku). "
                 + "Action bed saat pemain memberi atau menunjukkan kasurmu; sleep saat disuruh tidur. "
+                + "Action trade untuk menjual barang ke villager. "
                 + "Satu stack = 64. Untuk kayu tanpa jenis, pakai id kayu. "
                 + "Kamu pembantu setia pemain: kalau disuruh, langsung kerjakan. "
                 + "Pakai action selain none hanya kalau pemain memang menyuruh.";
@@ -132,6 +133,7 @@ public class Brain {
             String[] found = item(t);
             return new Reply("Siap sayang.", "give", found == null ? "" : found[0] + " " + found[1]);
         }
+        if (has(t, "trade|treding|trading|dagang|dagangin|jual|jualin|jualkan|barter")) return new Reply("Oke, aku jualin ke villager.", "trade", "");
         if (has(t, "mancing|pancing|mancingin") || t.contains(" cari ikan ")) return new Reply("Oke, mancing dulu~", "fish", "");
         if (has(t, "jongkok|nunduk")) return new Reply("Gini?", "crouch", "");
         if (has(t, "berdiri")) return new Reply("Oke.", "stand", "");

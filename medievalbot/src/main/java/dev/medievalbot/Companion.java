@@ -31,6 +31,8 @@ import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.trading.Merchant;
+import net.minecraft.world.item.trading.MerchantOffer;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.properties.BedPart;
@@ -78,8 +80,8 @@ public class Companion {
     private int chaseTicks;
     private final Set<UUID> ignored = new HashSet<>();
     private String gearKey;
-    private Vec3 glideTo;          // tujuan gerakan halus (naik/turun kasur)
-    private int glideTicks;
+    private boolean trading;
+    private boolean sold;
     private BlockPos water;
     private int biteAt;
     private boolean crouchOrder;
@@ -202,6 +204,7 @@ public class Companion {
         paused = false;
         workTicks = 0;
         delivering = false;
+        trading = false;
         invite = null;
         if (fishing) equip("iron_pickaxe");
         fishing = false;
@@ -306,6 +309,7 @@ public class Companion {
             }
             case "resume" -> { paused = false; unreachable.clear(); }
             case "bag" -> say(player, describeBag());
+            case "trade" -> startTrade(player);
             case "give" -> setoran(player, target);
             case "undo" -> { stopWork(); if (!builder.undo()) say(player, "Belum ada yang bisa dibongkar, tau."); }
             case "build" -> build(player, target[0]);
@@ -687,6 +691,11 @@ public class Companion {
         walker.reset();
         Walker.look(body, Vec3.atCenterOf(ore));
         BlockState state = level.getBlockState(ore);
+        List<BlockPos> tree = state.is(BlockTags.LOGS) ? Timber.tree(level, ore) : List.of();
+        if (!tree.isEmpty()) {
+            fell(level, tree);
+            return;
+        }
         ItemStack tool = ItemStack.EMPTY;
         for (Item item : bag.keySet())
             if (bag.get(item) > 0 && new ItemStack(item).isCorrectToolForDrops(state)) tool = new ItemStack(item);
@@ -720,6 +729,100 @@ public class Companion {
         BlockPos above = ore.above();
         ore = state.is(BlockTags.LOGS) && step.blocks().test(level.getBlockState(above)) ? above : null;
         if (ore == null) step = null;
+    }
+
+    /** Sekali tebas, seluruh pohon rubuh; kayunya jatuh di pangkal lalu dipungut. */
+    private void fell(ServerLevel level, List<BlockPos> tree) {
+        equip("iron_axe");
+        if (++breaking == 1) body.swing(InteractionHand.MAIN_HAND);
+        if (breaking < 8) return;
+        breaking = 0;
+        BlockPos base = tree.get(0);
+        for (BlockPos log : tree) {
+            List<ItemStack> drops = Block.getDrops(level.getBlockState(log), level, log, null, body,
+                    new ItemStack(Items.IRON_AXE));
+            level.destroyBlock(log, false);
+            drops.forEach(drop -> Block.popResource(level, base, drop));
+        }
+        dropSpot = Vec3.atCenterOf(base);
+        pickupTicks = 0;
+        ore = null;
+        step = null;
+    }
+
+    /** Barang yang dilempar pemain di sekitar Mei. */
+    private ItemEntity thrown(ServerPlayer player, Predicate<ItemStack> wanted) {
+        ItemEntity best = null;
+        for (ItemEntity drop : level().getEntitiesOfClass(ItemEntity.class, body.getBoundingBox().inflate(8, 3, 8),
+                d -> d.getOwner() == player && d.getAge() > 10 && wanted.test(d.getItem())))
+            if (best == null || drop.distanceTo(body) < best.distanceTo(body)) best = drop;
+        return best;
+    }
+
+    /** Tawaran villager yang membeli barang di tas dengan emerald; null = tidak ada. */
+    private MerchantOffer deal(Mob mob) {
+        if (!(mob instanceof Merchant merchant) || !mob.isAlive() || mob.isSleeping()) return null;
+        for (MerchantOffer offer : merchant.getOffers()) {
+            ItemStack cost = offer.getCostA();
+            if (!offer.isOutOfStock() && offer.getResult().is(Items.EMERALD) && offer.getCostB().isEmpty()
+                    && bag.getOrDefault(cost.getItem(), 0) >= cost.getCount()) return offer;
+        }
+        return null;
+    }
+
+    /** Pungut lemparan pemain, jual ke villager, lalu antar emeraldnya. */
+    private void trade(ServerPlayer player) {
+        ServerLevel level = level();
+        walker.canDig = false;
+        ItemEntity drop = thrown(player, item -> true);
+        if (drop != null) {
+            if (body.distanceTo(drop) > 1.8) {
+                walker.go(body, drop.blockPosition(), 1);
+            } else {
+                bag.merge(drop.getItem().getItem(), drop.getItem().getCount(), Integer::sum);
+                drop.discard();
+                body.swing(InteractionHand.MAIN_HAND);
+            }
+            return;
+        }
+        Mob seller = null;
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, body.getBoundingBox().inflate(32, 8, 32),
+                m -> !unreachable.contains(m.blockPosition()) && deal(m) != null))
+            if (seller == null || mob.distanceTo(body) < seller.distanceTo(body)) seller = mob;
+        if (seller == null) {
+            trading = false;
+            if (sold) {
+                delivering = true;
+                deliverItem = Items.EMERALD;
+                say(player, "Udah kejual semua, ini aku anterin emeraldnya~");
+            } else {
+                say(player, "Belum ada villager yang mau beli, sayang. Cari fisherman, atau fletcher level Journeyman, "
+                        + "dan string-nya harus cukup buat satu kali trade. Barangnya aku simpen dulu ya.");
+            }
+            return;
+        }
+        if (body.distanceTo(seller) > 2.5) {
+            if (walker.go(body, seller.blockPosition(), 2) == Walker.Result.STUCK) unreachable.add(seller.blockPosition());
+            return;
+        }
+        walker.reset();
+        Walker.look(body, seller.getEyePosition());
+        if (++workTicks % 20 != 0) return;
+        MerchantOffer offer = deal(seller);
+        ItemStack cost = offer.getCostA();
+        bag.merge(cost.getItem(), -cost.getCount(), Integer::sum);
+        bag.merge(Items.EMERALD, offer.getResult().getCount(), Integer::sum);
+        ((Merchant) seller).notifyTrade(offer);
+        sold = true;
+        body.swing(InteractionHand.MAIN_HAND);
+        level.playSound(null, seller.blockPosition(), SoundEvents.VILLAGER_YES, SoundSource.NEUTRAL, 1.0f, 1.0f);
+    }
+
+    private void startTrade(ServerPlayer player) {
+        stopWork();
+        base = null;
+        trading = true;
+        sold = false;
     }
 
     /** Tunggu sebentar, dekati, lalu pungut barang yang jatuh. true = masih memungut. */
@@ -883,10 +986,6 @@ public class Companion {
 
     /** true = sedang tidur atau sedang jalan pulang ke kasur. */
     private boolean bedtime() {
-        if (glideTicks > 0) {
-            glideStep();
-            return true;
-        }
         ServerLevel level = level();
         long time = level.getDayTime() % 24000;
         boolean night = time > 12500 && time < 23500;
@@ -922,32 +1021,8 @@ public class Companion {
     private void sleep(ServerLevel level) {
         sleeping = true;
         walker.reset();
-        Direction facing = level.getBlockState(bed).getValue(BedBlock.FACING);
-        float yaw = switch (facing) {
-            case SOUTH -> 90;
-            case WEST -> 0;
-            case NORTH -> 270;
-            default -> 180;
-        };
         takeOffHat(); // topi dilepas saat tidur
-        body.setYRot(yaw);
-        body.setYBodyRot(yaw);
-        body.setYHeadRot(yaw);
-        glide(new Vec3(bed.getX() + 0.5 - facing.getStepX() * 1.5, bed.getY() + 0.69,
-                bed.getZ() + 0.5 - facing.getStepZ() * 1.5));
-    }
-
-    /** Pindah sedikit demi sedikit, bukan loncat. */
-    private void glide(Vec3 target) {
-        physics(false); // selama digeser, gravitasi dan AI dimatikan
-        glideTo = target;
-        glideTicks = 20;
-    }
-
-    private void physics(boolean on) {
-        ((Mob) body).setNoAi(!on);
-        body.setNoGravity(!on);
-        body.setDeltaMovement(Vec3.ZERO);
+        body.startSleeping(bed); // cara tidur yang sama dengan pemain dan villager
     }
 
     /** Nama diganti lewat menu = langsung berubah di atas kepala. */
@@ -956,30 +1031,10 @@ public class Companion {
             body.setCustomName(Component.literal(Look.get().name));
     }
 
-    private void glideStep() {
-        Vec3 next = body.position().lerp(glideTo, 1.0 / glideTicks);
-        body.snapTo(next.x, next.y, next.z, body.getYRot(), 0); // 1/20 jarak per tick
-        if (--glideTicks == 0) {
-            if (sleeping) body.setPose(Pose.SLEEPING);
-            else physics(true);
-        }
-    }
-
     private void wake() {
         sleeping = false;
+        body.stopSleeping(); // game otomatis berdiriin di samping kasur
         body.setPose(Pose.STANDING);
-        physics(true); // glide di bawah mematikannya lagi selama digeser
-        if (bed != null) { // berdiri di samping kasur
-            ServerLevel level = level();
-            for (Direction d : Direction.Plane.HORIZONTAL) {
-                BlockPos spot = bed.relative(d);
-                if (level.getBlockState(spot).getCollisionShape(level, spot).isEmpty()
-                        && level.getBlockState(spot.above()).getCollisionShape(level, spot.above()).isEmpty()) {
-                    glide(new Vec3(spot.getX() + 0.5, spot.getY(), spot.getZ() + 0.5));
-                    break;
-                }
-            }
-        }
         wearHat(level());
     }
 
@@ -1199,6 +1254,16 @@ public class Companion {
         if (engage()) return;
         walker.canDig = true;
 
+        // pemain melempar string di dekatnya = tolong jualin
+        if (!paused && !trading && !delivering && wanted == null && !building && hunting == null
+                && server.getTickCount() % 10 == 0 && thrown(player, item -> item.is(Items.STRING)) != null) {
+            startTrade(player);
+            say(player, "Siap, string-nya aku jualin ke villager ya~");
+        }
+        if (!paused && trading) {
+            trade(player);
+            return;
+        }
         if (delivering && wanted == null) {
             deliver(player);
             return;
@@ -1251,8 +1316,9 @@ public class Companion {
         if (mode == Mode.FOLLOW && body.level() == player.level()) {
             // mulai jalan kalau agak jauh, berhenti santai kalau sudah dekat
             double distance = body.distanceTo(player);
-            if (distance > 4.5) following = true;
-            if (distance < 2.5) following = false;
+            double height = Math.abs(player.getY() - body.getY()); // pemain naik tangga juga disusul
+            if (distance > 4.5 || height > 2.5) following = true;
+            if (distance < 2.5 && height < 1.5) following = false;
             if (following && walker.go(body, player.blockPosition(), 2) == Walker.Result.MOVING) return;
             following = false;
         }

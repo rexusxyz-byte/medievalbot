@@ -71,7 +71,12 @@ public class Walker {
         }
     }
 
+    private static boolean climbable(ServerLevel level, BlockPos pos) {
+        return level.getBlockState(pos).is(BlockTags.CLIMBABLE); // tangga, sulur, scaffolding
+    }
+
     private static boolean open(ServerLevel level, BlockPos pos) {
+        if (climbable(level, pos)) return true;
         if (door(level.getBlockState(pos))) return true; // pintu kayu bisa dibuka
         return level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                 && !level.getFluidState(pos).is(FluidTags.LAVA);
@@ -91,7 +96,8 @@ public class Walker {
         // jangan memanjat pagar atau tembok
         if (below.is(BlockTags.FENCES) || below.is(BlockTags.WALLS) || below.getBlock() instanceof FenceGateBlock)
             return false;
-        return !open(level, feet.below()) || level.getFluidState(feet).is(FluidTags.WATER);
+        return !open(level, feet.below()) || level.getFluidState(feet).is(FluidTags.WATER)
+                || climbable(level, feet) || climbable(level, feet.below());
     }
 
     private List<BlockPos> search(ServerLevel level, BlockPos start, BlockPos target, double reach) {
@@ -116,6 +122,17 @@ public class Walker {
                     best.put(corner, cost);
                     from.put(corner, p);
                     open.add(new Node(corner, cost, cost + Math.sqrt(corner.distSqr(target))));
+                }
+            }
+            for (int dy = -1; dy <= 1; dy += 2) { // naik turun tangga
+                BlockPos next = p.above(dy);
+                boolean ladder = climbable(level, next) || dy == 1 && climbable(level, p);
+                if (!ladder || !level.isLoaded(next) || !open(level, next) || !open(level, next.above())) continue;
+                double cost = node.cost() + 1.2;
+                if (cost < best.getOrDefault(next, Double.MAX_VALUE)) {
+                    best.put(next, cost);
+                    from.put(next, p);
+                    open.add(new Node(next, cost, cost + Math.sqrt(next.distSqr(target))));
                 }
             }
             for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -178,6 +195,19 @@ public class Walker {
             return Result.MOVING;
         }
         BlockPos next = path.get(index);
+        BlockPos at = body.blockPosition();
+        if (next.getX() == at.getX() && next.getZ() == at.getZ()
+                && (climbable(level, at) || climbable(level, at.below()) || climbable(level, next))) {
+            double rise = next.getY() - body.getY();
+            if (rise < 0.05 && rise > -0.2) {
+                index++;
+            } else { // panjat, sambil tetap di tengah kotak
+                body.setDeltaMovement((next.getX() + 0.5 - body.getX()) * 0.2,
+                        Math.max(-0.15, Math.min(0.2, rise + 0.08)), (next.getZ() + 0.5 - body.getZ()) * 0.2);
+                look(body, new Vec3(next.getX() + 0.5, body.getEyeY() + rise, next.getZ() + 0.5));
+            }
+            return Result.MOVING;
+        }
         if (openedDoor != null && openedDoor.distSqr(body.blockPosition()) > 3) {
             swingDoor(level, openedDoor, false);
             openedDoor = null;
