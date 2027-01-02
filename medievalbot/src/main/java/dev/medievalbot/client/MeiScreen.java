@@ -46,7 +46,7 @@ public class MeiScreen extends Screen {
 
     private int list() { return width / 2 - 50; }
 
-    private int top() { return Math.max(4, height / 2 - 116); }
+    private int top() { return Math.max(0, height / 2 - 120); }
 
     @Override
     protected void init() {
@@ -170,7 +170,7 @@ public class MeiScreen extends Screen {
         if (model != null)
             InventoryScreen.renderEntityInInventoryFollowsMouse(graphics, left(), y + 20, left() + 100, y + 176,
                     64, 0.0625f, mouseX, mouseY, model);
-        graphics.drawString(font, status, left(), y + 230, 0xFFAAAAAA);
+        graphics.drawString(font, status, left(), y + 229, 0xFFAAAAAA);
 
         // ikon wajah di tiap baris
         for (int i = 0; i < ROWS && page * ROWS + i < skins.size(); i++) {
