@@ -10,18 +10,15 @@ import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import net.minecraft.client.renderer.entity.HumanoidMobRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
+import net.minecraft.core.ClientAsset;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 
-/** Mei digambar dengan model pemain (lengan ramping), lengkap dengan armor dan barang di tangan. */
+/** Mengisi data gambar Mei; yang menggambarnya penggambar pemain bawaan game. */
 public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderState, PlayerModel> {
     private static final Identifier[] SKINS = {skin(""), skin("_blink"), skin("_happy")};
     static final Identifier DEFAULT = SKINS[0];
-
-    private final PlayerModel slimModel, wideModel;
-
-    private static class State extends AvatarRenderState {
-        int mood;
-    }
 
     private static Identifier skin(String mood) {
         return Identifier.fromNamespaceAndPath("medievalbot", "textures/entity/yuki" + mood + ".png");
@@ -33,8 +30,6 @@ public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderStat
                 ArmorModelSet.bake(ModelLayers.PLAYER_SLIM_ARMOR, context.getModelSet(),
                         part -> new HumanoidModel<AvatarRenderState>(part)),
                 context.getEquipmentRenderer()));
-        slimModel = model;
-        wideModel = new PlayerModel(context.bakeLayer(ModelLayers.PLAYER), false);
     }
 
     private static Look look() {
@@ -43,7 +38,7 @@ public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderStat
 
     @Override
     public AvatarRenderState createRenderState() {
-        return new State();
+        return new AvatarRenderState();
     }
 
     @Override
@@ -55,15 +50,17 @@ public class MeiRenderer extends HumanoidMobRenderer<MeiEntity, AvatarRenderStat
         state.showRightPants = true;
         state.showLeftSleeve = true;
         state.showRightSleeve = true;
-        ((State) state).mood = mei.mood();
-        model = look().slim ? slimModel : wideModel;
+        // State ini digambar oleh penggambar pemain milik game, yang memakai state.skin
+        // (kalau tidak diisi hasilnya Steve), jadi skin dan bentuk lengan ditaruh di sini.
+        Look look = look();
+        Identifier texture = look.skin.isEmpty() ? null : Skins.texture(look.skin);
+        if (texture == null) texture = SKINS[Math.floorMod(mei.mood(), SKINS.length)];
+        state.skin = PlayerSkin.insecure(new ClientAsset.ResourceTexture(texture, texture), null, null,
+                look.slim ? PlayerModelType.SLIM : PlayerModelType.WIDE);
     }
 
     @Override
     public Identifier getTextureLocation(AvatarRenderState state) {
-        Look look = look();
-        Identifier own = look.skin.isEmpty() ? null : Skins.texture(look.skin);
-        if (own != null) return own;
-        return SKINS[Math.floorMod(((State) state).mood, SKINS.length)];
+        return state.skin.body().texturePath();
     }
 }
